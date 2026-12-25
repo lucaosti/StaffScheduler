@@ -472,9 +472,13 @@ describe('directory and dashboard (real DB)', () => {
       await assign('one', 'completed');
       await assign('two', 'confirmed');
       await assign('gone', 'cancelled');
+      const short = async () =>
+        (await request(app).get('/api/v1/dashboard/attention-items').set('Cookie', cookie)).body.data.understaffedShifts;
       expect((await stats()).coverageRate).toBe(0);
+      expect(await short()).toMatchObject({ count: 1, items: [{ id: shiftId, assignedStaff: 2, minStaff: 3 }] });
       await assign('three', 'pending');
       expect((await stats()).coverageRate).toBe(100);
+      expect((await short()).count).toBe(0);
     });
 
     it('compares the cost of each department with the share of its plans in the month (#1197)', async () => {
