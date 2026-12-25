@@ -28,11 +28,11 @@
  *      already owns the overnight-aware overlap rule; re-deriving it here
  *      would be a fifth copy of something that has produced defects twice.
  *
- * WHY THE CONFLICT CHECK IS CAPPED. It costs up to four queries per candidate, and a
- * large department over a long window would run hundreds. The cap is on the
- * candidates examined, not silently on the results: when it bites, the caller
- * is told the list is partial rather than left to believe they have seen
- * everything.
+ * WHY THE CONFLICT CHECK IS CAPPED. It reads the work of everyone it examines,
+ * and a large department over a long window has thousands of shifts. The cap is
+ * on the candidates examined, not silently on the results: when it bites, the
+ * caller is told the list is partial rather than left to believe they have
+ * seen everything.
  *
  * @author Luca Ostinelli
  */
@@ -85,7 +85,7 @@ export class SwapCandidateService {
     orgUnitIds: number[] | null
   ): Promise<SwapCandidates> {
     const [ownRows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT sa.id, sa.user_id, sa.shift_id, s.date, s.start_time, s.end_time
+      `SELECT sa.user_id, sa.shift_id
          FROM shift_assignments sa
          JOIN shifts s ON s.id = sa.shift_id
         WHERE sa.id = ? AND ${visibleSchedule([])} LIMIT 1`,
@@ -137,56 +137,20 @@ export class SwapCandidateService {
     const truncated = rows.length > MAX_CHECKED;
     const examined = rows.slice(0, MAX_CHECKED);
 
-    const candidates: SwapCandidate[] = [];
-    for (const row of examined) {
-      if (await this.survivesSwap(own, row, callerId)) {
-        candidates.push({
-          assignmentId: row.id as number,
-          userId: row.user_id as number,
-          userName: row.user_name as string,
-          shiftId: row.shift_id as number,
-          date: row.date as string,
-          startTime: row.start_time as string,
-          endTime: row.end_time as string,
-          departmentName: row.department_name as string,
-        });
-      }
-    }
+    const exchangeable = await this.validator.exchangeable(assignmentId, examined.map((row) => row.id));
+    const candidates = examined
+      .filter((row) => exchangeable.has(row.id))
+      .map((row): SwapCandidate => ({
+        assignmentId: row.id,
+        userId: row.user_id,
+        userName: row.user_name,
+        shiftId: row.shift_id,
+        date: row.date,
+        startTime: row.start_time,
+        endTime: row.end_time,
+        departmentName: row.department_name,
+      }));
 
     return { candidates, truncated };
-  }
-
-  /**
-   * Whether exchanging these two assignments would leave either person holding
-   * two overlapping shifts.
-   *
-   * The conflict each person already has with their OWN shift is expected and
-   * is discounted: the swap removes it. Anything else is a real clash.
-   */
-  private async survivesSwap(
-    own: RowDataPacket,
-    other: RowDataPacket,
-    callerId: number
-  ): Promise<boolean> {
-    const callerClashes = await this.validator.checkConflicts(
-      callerId,
-      other.date as string,
-      other.start_time as string,
-      other.end_time as string
-    );
-    if (callerClashes.some((c) => c.assignmentId !== own.id)) return false;
-
-    const otherClashes = await this.validator.checkConflicts(
-      other.user_id as number,
-      own.date as string,
-      own.start_time as string,
-      own.end_time as string
-    );
-    if (otherClashes.some((c) => c.assignmentId !== other.id)) return false;
-
-    return (
-      (await this.validator.canTake(callerId, other.shift_id as number)) &&
-      (await this.validator.canTake(other.user_id as number, own.shift_id as number))
-    );
   }
 }

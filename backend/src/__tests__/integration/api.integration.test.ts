@@ -6614,6 +6614,64 @@ describe('generated schedules satisfy ComplianceEngine (#963)', () => {
     ]);
   });
 
+  it('offers for a swap only the exchanges both people can make (#1349)', async () => {
+    const { SwapCandidateService } =
+      require('../../services/SwapCandidateService') as typeof import('../../services/SwapCandidateService');
+    const { database } = require('../../config/database');
+    const insert = async (sql: string, params: unknown[]): Promise<number> =>
+      (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+    const dept = await department(true);
+    const me = await person(dept.id);
+    const id = await draft(dept.id, 20, 35);
+    const held = async (day: number, who: number, start = '09:00:00', end = '17:00:00') => {
+      const on = await shift(id, dept.id, day, start, end);
+      const [row] = await admin.query<mysql.ResultSetHeader>(
+        `INSERT INTO shift_assignments (shift_id, user_id, status) VALUES (?, ?, 'confirmed')`,
+        [on, who]
+      );
+      return { on, assignment: row.insertId };
+    };
+    const away = (who: number, on: number) =>
+      insert(
+        `INSERT INTO user_unavailability (user_id, start_date, end_date) SELECT ?, date, date FROM shifts WHERE id = ?`,
+        [who, on]
+      );
+    const needing = async (on: number) =>
+      insert('INSERT INTO shift_skills (shift_id, skill_id) VALUES (?, ?)', [
+        on,
+        await insert('INSERT INTO skills (name, is_active) VALUES (?, 1)', [`swap-${tag()}`]),
+      ]);
+
+    const mine = await held(20, me, '22:00:00', '06:00:00');
+    // Each overlaps only the shift the other person gives back.
+    const sameNight = await held(20, await person(dept.id), '23:00:00', '07:00:00');
+    const free = await held(23, await person(dept.id));
+
+    // I already work at that time.
+    await held(24, me, '16:00:00', '20:00:00');
+    await held(24, await person(dept.id));
+    // They work the morning my night shift ends: only that morning can go.
+    const busy = await person(dept.id);
+    const morning = await held(21, busy, '05:00:00', '11:00:00');
+    await held(25, busy);
+    // An absence and a missing skill, on either side.
+    await away(me, (await held(26, await person(dept.id))).on);
+    const absent = await person(dept.id);
+    await held(27, absent);
+    await away(absent, mine.on);
+    await needing((await held(28, await person(dept.id))).on);
+    await publish(id);
+
+    const candidates = async () => {
+      const found = await new SwapCandidateService(database.getPool()).forAssignment(mine.assignment, me, [dept.orgUnitId!]);
+      return found.candidates.map((c) => c.assignmentId);
+    };
+    expect(await candidates()).toEqual([sameNight.assignment, morning.assignment, free.assignment]);
+
+    await needing(mine.on);
+    expect(await candidates()).toEqual([]);
+  });
+
   it('holds every way of giving a shift to the skill policy, until an exception is approved (#1204)', async () => {
     const { findUnplaceable } = require('../../services/placement') as typeof import('../../services/placement');
     const { AssignmentValidator } =

@@ -15,12 +15,11 @@ import { ForbiddenError, NotFoundError } from '../errors';
 
 export {};
 
-const checkConflicts = jest.fn();
-const canTake = jest.fn();
+// The exchange itself is judged in SQL: see the integration suite.
+const exchangeable = jest.fn();
 jest.mock('../services/AssignmentValidator', () => ({
   AssignmentValidator: jest.fn().mockImplementation(() => ({
-    checkConflicts: (...args: unknown[]) => checkConflicts(...args),
-    canTake: (...args: unknown[]) => canTake(...args),
+    exchangeable: (...args: unknown[]) => exchangeable(...args),
   })),
 }));
 
@@ -29,14 +28,7 @@ const makePool = () => {
   return { pool: { execute } as never, execute };
 };
 
-const OWN = {
-  id: 1,
-  user_id: 5,
-  shift_id: 10,
-  date: '2033-04-01',
-  start_time: '09:00:00',
-  end_time: '17:00:00',
-};
+const OWN = { user_id: 5, shift_id: 10 };
 
 const candidateRow = (over: Record<string, unknown> = {}) => ({
   id: 2,
@@ -51,8 +43,7 @@ const candidateRow = (over: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
-  checkConflicts.mockReset().mockResolvedValue([]);
-  canTake.mockReset().mockResolvedValue(true);
+  exchangeable.mockReset().mockImplementation(async (_own: number, theirs: number[]) => new Set(theirs));
 });
 
 describe('ownership', () => {
@@ -145,51 +136,15 @@ describe('which assignments are offered', () => {
     expect(out.truncated).toBe(false);
   });
 
-  it('drops a candidate that would double-book the caller', async () => {
+  it('leaves out who cannot make the exchange, asking once for all of them', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[OWN], []]).mockResolvedValueOnce([[candidateRow()], []]);
-    // A clash with something OTHER than the shift being given up.
-    checkConflicts.mockResolvedValueOnce([{ assignmentId: 77 }]);
+    const rows = [candidateRow(), candidateRow({ id: 3 }), candidateRow({ id: 4 })];
+    execute.mockResolvedValueOnce([[OWN], []]).mockResolvedValueOnce([rows, []]);
+    exchangeable.mockResolvedValueOnce(new Set([2, 4]));
 
     const out = await new SwapCandidateService(pool).forAssignment(1, 5, null);
-    expect(out.candidates).toEqual([]);
-  });
-
-  it('drops a candidate that would double-book the other person', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[OWN], []]).mockResolvedValueOnce([[candidateRow()], []]);
-    checkConflicts
-      .mockResolvedValueOnce([]) // caller is fine
-      .mockResolvedValueOnce([{ assignmentId: 88 }]); // the other person is not
-
-    const out = await new SwapCandidateService(pool).forAssignment(1, 5, null);
-    // A swap that breaks the person receiving it is not a swap either.
-    expect(out.candidates).toEqual([]);
-  });
-
-  it.each([
-    ['the caller', 5, 11],
-    ['the other person', 9, 10],
-  ])('drops a candidate when %s cannot take the other shift', async (_who, userId, shiftId) => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[OWN], []]).mockResolvedValueOnce([[candidateRow()], []]);
-    canTake.mockImplementation(async (user, shift) => !(user === userId && shift === shiftId));
-
-    expect((await new SwapCandidateService(pool).forAssignment(1, 5, null)).candidates).toEqual([]);
-  });
-
-  it('discounts the clash each person has with the shift being exchanged', async () => {
-    const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[OWN], []]).mockResolvedValueOnce([[candidateRow()], []]);
-    // Each person's only "conflict" is the very assignment the swap removes.
-    checkConflicts
-      .mockResolvedValueOnce([{ assignmentId: 1 }])
-      .mockResolvedValueOnce([{ assignmentId: 2 }]);
-
-    const out = await new SwapCandidateService(pool).forAssignment(1, 5, null);
-    // Counting those would reject every swap of two overlapping shifts, which
-    // is most of the ones anyone wants.
-    expect(out.candidates).toHaveLength(1);
+    expect(out.candidates.map((c) => c.assignmentId)).toEqual([2, 4]);
+    expect(exchangeable.mock.calls).toEqual([[1, [2, 3, 4]]]);
   });
 });
 
@@ -201,8 +156,8 @@ describe('the cap', () => {
 
     const out = await new SwapCandidateService(pool).forAssignment(1, 5, null);
 
-    // The conflict check costs two queries per candidate, so it is bounded —
-    // but a caller told nothing would believe they had seen everything.
+    // The check is bounded, but a caller told nothing would believe they had
+    // seen everything.
     expect(out.candidates).toHaveLength(50);
     expect(out.truncated).toBe(true);
   });

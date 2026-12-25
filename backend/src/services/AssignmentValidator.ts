@@ -39,7 +39,25 @@
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { DateUtils } from '../utils';
 import { LACKS_POLICY_SKILL_SQL, LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
-import { ABSENT_SQL, ACTIVE_ASSIGNMENT, SHIFT_OVERLAP_SQL } from '../utils/sql';
+import { ABSENT_SQL, ACTIVE_ASSIGNMENT, inClause, overlapsShift, shiftAbsEnd } from '../utils/sql';
+
+/** True when an absence, or a skill it or a policy requires, keeps the person aliased `u` off the shift aliased `s`. */
+const KEPT_OFF_SQL = `(${ABSENT_SQL}
+          OR ${LACKS_REQUIRED_SKILL_SQL}
+          OR ${LACKS_POLICY_SKILL_SQL})`;
+
+/**
+ * True when who holds the assignment `given` can take the shift `taken` in exchange for it.
+ * Asked as "nothing keeps them off": MySQL finds no plan for an EXISTS over the three negations.
+ */
+const canExchange = (given: string, taken: string): string => `
+  NOT EXISTS (
+    SELECT 1 FROM users u JOIN shifts s ON s.id = ${taken}.id
+     WHERE u.id = ${given}.user_id AND ${KEPT_OFF_SQL})
+  AND NOT EXISTS (
+    SELECT 1 FROM shift_assignments sa JOIN shifts s ON s.id = sa.shift_id
+     WHERE sa.user_id = ${given}.user_id AND sa.id <> ${given}.id AND ${ACTIVE_ASSIGNMENT}
+       AND ${overlapsShift(`${taken}.date`, `TIMESTAMP(${taken}.date, ${taken}.start_time)`, shiftAbsEnd(taken))})`;
 
 export class AssignmentValidator {
   constructor(private pool: Pool) {}
@@ -71,8 +89,8 @@ export class AssignmentValidator {
       JOIN departments d ON s.department_id = d.id
       WHERE sa.user_id = ?
       AND ${ACTIVE_ASSIGNMENT}
-      AND ${SHIFT_OVERLAP_SQL}`,
-      [userId, date, date, candidateEnd, candidateStart]
+      AND ${overlapsShift('?', '?', '?')}`,
+      [userId, date, date, candidateStart, candidateEnd]
     );
 
     return rows.map((row: any) => ({
@@ -84,16 +102,31 @@ export class AssignmentValidator {
     }));
   }
 
-  /** Whether a person may take over a shift: present for it and holding every skill it or a policy requires. */
+  /** Which of the assignments `theirs` can be exchanged with `own`, both people keeping the rest of their work. */
+  async exchangeable(own: number, theirs: number[]): Promise<Set<number>> {
+    if (theirs.length === 0) return new Set();
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT theirs.id
+         FROM shift_assignments theirs
+         JOIN shifts their_shift ON their_shift.id = theirs.shift_id
+         JOIN shift_assignments own ON own.id = ?
+         JOIN shifts own_shift ON own_shift.id = own.shift_id
+        WHERE theirs.id IN (${inClause(theirs)})
+          AND ${canExchange('own', 'their_shift')}
+          AND ${canExchange('theirs', 'own_shift')}`,
+      [own]
+    );
+    return new Set(rows.map((row) => row.id as number));
+  }
+
+  /** Whether a person may take over a shift. */
   async canTake(userId: number, shiftId: number): Promise<boolean> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT 1
          FROM users u
          JOIN shifts s ON s.id = ?
         WHERE u.id = ?
-          AND NOT ${ABSENT_SQL}
-          AND NOT ${LACKS_REQUIRED_SKILL_SQL}
-          AND NOT ${LACKS_POLICY_SKILL_SQL}`,
+          AND NOT ${KEPT_OFF_SQL}`,
       [shiftId, userId]
     );
     return rows.length > 0;

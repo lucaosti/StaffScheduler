@@ -80,7 +80,7 @@ describe('AssignmentValidator.checkConflicts', () => {
     expect(sql).toContain('TIMESTAMP(s.date, s.start_time) <');
     expect(sql).toContain('IF(s.end_time <= s.start_time, 86400, 0)');
     // The candidate's own bounds are computed here and bound as parameters.
-    expect(params).toEqual([7, '2026-03-01', '2026-03-01', '2026-03-02 06:00:00', '2026-03-01 22:00:00']);
+    expect(params).toEqual([7, '2026-03-01', '2026-03-01', '2026-03-01 22:00:00', '2026-03-02 06:00:00']);
   });
 
   it('widens the date filter to the adjacent days', async () => {
@@ -135,5 +135,18 @@ describe('AssignmentValidator.checkConflicts', () => {
         departmentName: 'Night Ward',
       },
     ]);
+  });
+});
+
+describe('AssignmentValidator.exchangeable', () => {
+  it('asks nothing for no candidate, and once for many', async () => {
+    const { pool, execute } = makePool();
+    const validator = new AssignmentValidator(pool);
+    expect(await validator.exchangeable(1, [])).toEqual(new Set());
+    expect(execute).not.toHaveBeenCalled();
+
+    execute.mockResolvedValueOnce([[{ id: 2 }, { id: 4 }], []]);
+    expect(await validator.exchangeable(1, [2, 3, 4])).toEqual(new Set([2, 4]));
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 });
