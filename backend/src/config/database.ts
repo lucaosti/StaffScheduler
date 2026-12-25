@@ -20,6 +20,14 @@ import { config } from '../config';
 import { usingConnection, withTransaction } from '../utils/transaction';
 
 /**
+ * Prepared statements each connection keeps open. MySQL accepts 16 382 for the
+ * whole server and the driver would keep 16 000 per connection, so a pool
+ * reached the limit and every new statement failed (#1355). At 50, the 200
+ * connections of `mysql/conf.d/custom.cnf` hold 10 000.
+ */
+const MAX_PREPARED_STATEMENTS = 50;
+
+/**
  * A `DATE` is a calendar day, so it stays the `YYYY-MM-DD` that MySQL sends.
  * As a `Date` at local midnight, JSON turned it into the day before for every
  * server east of UTC. `DATETIME` and `TIMESTAMP` are moments and stay `Date`s.
@@ -53,6 +61,7 @@ class Database {
       queueLimit: config.database.queueLimit,
       connectTimeout: config.database.connectTimeout,
       dateStrings: DAYS_AS_STRINGS,
+      maxPreparedStatements: MAX_PREPARED_STATEMENTS,
     });
   }
 
@@ -213,5 +222,6 @@ export function createReadPool(primaryPool: mysql.Pool): mysql.Pool {
     queueLimit: config.database.queueLimit,
     connectTimeout: config.database.connectTimeout,
     dateStrings: DAYS_AS_STRINGS,
+    maxPreparedStatements: MAX_PREPARED_STATEMENTS,
   });
 }
