@@ -7,7 +7,7 @@
  * @author Luca Ostinelli
  */
 
-import type { OptimizationProblem } from '../types';
+import type { Employee, OptimizationProblem } from '../types';
 import type { ValidatedAssignment } from './hardConstraints';
 
 /** A shift short of the qualified people some skill requires. */
@@ -44,15 +44,20 @@ export function qualifiedStaffShortfalls(
 ): QualifiedStaffShortfall[] {
   const shortfalls: QualifiedStaffShortfall[] = [];
   const employeesById = new Map(problem.employees.map((e) => [e.id, e]));
+  const assigneesByShift = new Map<string, Employee[]>();
+  for (const { shiftId, employeeId } of assignments) {
+    const employee = employeesById.get(employeeId);
+    if (!employee) continue;
+    const assignees = assigneesByShift.get(shiftId);
+    if (assignees) assignees.push(employee);
+    else assigneesByShift.set(shiftId, [employee]);
+  }
 
   for (const shift of problem.shifts) {
     const requirements = shift.qualified_staff;
     if (!requirements) continue;
 
-    const assignees = assignments
-      .filter((a) => a.shiftId === shift.id)
-      .map((a) => employeesById.get(a.employeeId))
-      .filter((e): e is NonNullable<typeof e> => e !== undefined);
+    const assignees = assigneesByShift.get(shift.id) ?? [];
 
     for (const [skill, { level, count }] of Object.entries(requirements)) {
       const qualified = assignees.filter(

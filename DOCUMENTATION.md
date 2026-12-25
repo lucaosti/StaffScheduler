@@ -1130,7 +1130,7 @@ away would then never recover.
 Entry point: `backend/src/optimization/ScheduleOptimizerORTools.ts`  
 Called by: `AutoScheduleService.generate` → `ScheduleOptimizationOrchestrator.generateOptimizedSchedule`
 
-**Algorithm**: O(shifts × employees). Shifts are sorted earliest-first; for each shift the first employees that pass all constraints are selected up to `min_staff`, those who prefer the shift first and those who avoid it last. When preferences leave more places unfilled than the plan made without them, that plan is returned instead.
+**Algorithm**: O(shifts × employees). Shifts are sorted earliest-first; for each shift the first employees that pass all constraints are selected up to `min_staff`, those who prefer the shift first, those who avoid it last and, among equals, whoever holds the smallest share of their contracted hours. Skills and absences are checked first, and the rules that read the shifts already held only until the shift is full. When preferences leave more places unfilled than the plan made without them, that plan is returned instead.
 
 **Constraints enforced (in evaluation order inside `evaluateCandidate`)**:
 
@@ -1202,7 +1202,7 @@ same set as hard constraints — the parity suite keeps the two aligned.
 
 **Known limitations**:
 - No backtracking: a locally greedy choice can block a later shift from being staffed. The CP-SAT path solves this globally, which is why `or-tools` is the default and greedy is a signalled draft/fallback.
-- Employee ordering within the candidate list is deterministic (shift preferences, then input order) and not optimized for fairness. Workload balancing is a soft objective in **CP-SAT only**: the greedy has no global view of the schedule when it places each assignment, so it cannot balance without backtracking, and this difference is signalled rather than hidden — a greedy result carries `engine: "greedy"`. (This line previously made the same claim while no such objective existed at all; it does now.)
+- Employee ordering within the candidate list is deterministic (shift preferences, then the share of contracted hours already held, then input order). That spreads the work as it goes but guarantees no balance. Workload balancing is a soft objective in **CP-SAT only**: the greedy has no global view of the schedule when it places each assignment, so it cannot balance without backtracking, and this difference is signalled rather than hidden — a greedy result carries `engine: "greedy"`. (This line previously made the same claim while no such objective existed at all; it does now.)
 
 ### Python CP-SAT solver (`schedule_optimizer.py`)
 
@@ -1237,7 +1237,8 @@ which alone takes a few hundred milliseconds — its start-up, input parse and
 model build, and searches only for what is left (`solve_time_budget`); writing
 the result after the search falls in the caller's margin. With less than
 a second left it reports `UNKNOWN`, naming the build, rather than searching
-past the deadline. The search limit used to equal the watchdog, so a run that
+past the deadline; the build itself checks the clock at every employee and stops
+there too (#928). The search limit used to equal the watchdog, so a run that
 searched to its limit was always killed first and degraded, discarding the
 feasible solution it was about to return (#837). The build time is measured
 rather than estimated by the caller because it depends on the instance
@@ -1253,6 +1254,11 @@ of once per employee. The former pairwise builders recomputed both shifts'
 bounds (with a date parse) on every comparison for every employee; measured in
 the toolchain container, the build went from 21.2 s to 0.4 s at 40 employees
 × 224 shifts and from 118 s to 1.5 s at 100 × 336.
+
+Every constraint about a person is built from the shifts that person can take
+(`_own_by_ord`), and shifts that require the same skills are tested against the
+person once, so the build grows with the number of possible pairings instead of
+employees × shifts (#928).
 
 The SIGKILL escalation tests whether the process has **exited**
 (`exitCode`/`signalCode`), not `ChildProcess.killed`: that flag turns true as

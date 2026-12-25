@@ -26,7 +26,7 @@ import math
 import time
 import argparse
 from datetime import datetime
-from typing import List, Dict, Optional, Tuple
+from typing import Dict, Iterator, List, Optional, Tuple
 
 # The caller's budget runs from process start, so the clock starts BEFORE the
 # ortools import, which alone takes a large fraction of a second (see
@@ -37,17 +37,26 @@ PROCESS_START = time.monotonic()
 from ortools.sat.python import cp_model  # noqa: E402 - imported after the clock on purpose
 
 
+class BuildTimeout(Exception):
+    """The model build used up the time it had."""
+
+
 class ScheduleOptimizerORTools:
     """
     Schedule optimizer using Google OR-Tools CP-SAT solver.
     Inspired by PoliTO's constraint programming approach.
     """
     
-    def __init__(self, problem_data: Dict):
-        """Initialize optimizer with problem data."""
+    def __init__(self, problem_data: Dict, build_deadline: float = math.inf):
+        """`build_deadline`: the time.monotonic() at which build_model gives up."""
+        self.build_deadline = build_deadline
         self.data = problem_data
         self.model = cp_model.CpModel()
         self.assignments = {}  # (employee_id, shift_id) -> BoolVar
+        # The same variables by where they are read: scanning every shift for
+        # every employee made the build quadratic in the headcount (#928).
+        self._own_by_ord = {}  # employee_id -> day ordinal -> [(shift_id, BoolVar)]
+        self._on_shift = {}  # shift_id -> [(employee_id, BoolVar)]
         self.hours_worked = {}  # employee_id -> IntVar (weekly hours)
         self.coverage_shortfall = {}  # shift_id -> IntVar (staff missing below min_staff)
         self.coverage_surplus = {}  # shift_id -> IntVar (staff scheduled beyond min_staff)
@@ -93,7 +102,7 @@ class ScheduleOptimizerORTools:
         for sid, o in self._ords.items():
             self._shifts_by_ord.setdefault(o, []).append(sid)
         # Conflict cliques per rest value, in minutes; see _conflict_cliques.
-        self._clique_cache: Dict[int, List[List[str]]] = {}
+        self._clique_cache: Dict[int, Dict[str, List[int]]] = {}
 
     def _default_weights(self) -> Dict[str, float]:
         """Default constraint weights (similar to PoliTO Parameters.py)."""
@@ -194,13 +203,9 @@ class ScheduleOptimizerORTools:
         Skills, policies and declared unavailability are STATIC: nothing the
         solver decides can change whether someone holds a qualification or
         booked that day off. So a pairing failing one can be excluded from the model
-        rather than represented and then forbidden.
+        rather than represented and then forbidden. Holding the required skills
+        at all is checked by _create_assignment_variables, for many shifts at once.
         """
-        required_skills = set(shift.get('required_skills', []))
-        held = set(employee.get('skills', []))
-        if required_skills and not required_skills.issubset(held):
-            return False
-
         # Proficiency. An absent requirement means any level will do, and an
         # absent level on the employee means "unknown" rather than "novice", so
         # a problem carrying no levels behaves exactly as before. Kept in
@@ -211,12 +216,28 @@ class ScheduleOptimizerORTools:
             level = emp_levels.get(skill)
             if level is not None and level < needed:
                 return False
-        if shift['date'] in set(employee.get('unavailable_dates', [])):
+        if shift['date'] in employee.get('unavailable_dates', []):
             return False
         shift_id = shift['id']
         if shift_id in employee.get('unavailable_shift_ids', []):
             return False
         return shift_id not in (employee.get('barred_shift_ids') or [])
+
+    def _each_employee(self) -> Iterator[Tuple[str, Dict]]:
+        """
+        The employees, for the loops that build the model. They are where a
+        large build spends its time, so the deadline is checked here (#928):
+        without it the caller killed the process in the middle of the build and
+        the reason was lost.
+        """
+        for employee_id, employee in self.employees.items():
+            if time.monotonic() > self.build_deadline:
+                raise BuildTimeout()
+            yield employee_id, employee
+
+    def _own(self, employee_id: str) -> List[Tuple[str, object]]:
+        """The (shift_id, variable) pairs of the shifts this employee can take."""
+        return [pair for pairs in self._own_by_ord[employee_id].values() for pair in pairs]
 
     def _var(self, employee_id: str, shift_id: str):
         """The decision variable for a pairing, or None when it was excluded."""
@@ -351,12 +372,27 @@ class ScheduleOptimizerORTools:
         side is absent, since a constraint on an impossible assignment is
         vacuous.
         """
-        for shift_id, shift in self.shifts.items():
-            for employee_id, employee in self.employees.items():
-                if not self._is_eligible(employee, shift):
+        # Shifts asking for the same skills pass or fail together, and skills
+        # rule out most pairings.
+        by_skills: Dict[frozenset, List[Dict]] = {}
+        for shift in self.shifts.values():
+            by_skills.setdefault(frozenset(shift.get('required_skills', [])), []).append(shift)
+
+        self._on_shift = {shift_id: [] for shift_id in self.shifts}
+        for employee_id, employee in self._each_employee():
+            held = set(employee.get('skills', []))
+            own = self._own_by_ord[employee_id] = {}
+            for required, shifts in by_skills.items():
+                if not required <= held:
                     continue
-                var_name = f'assign_e{employee_id}_s{shift_id}'
-                self.assignments[(employee_id, shift_id)] = self.model.NewBoolVar(var_name)
+                for shift in shifts:
+                    if not self._is_eligible(employee, shift):
+                        continue
+                    shift_id = shift['id']
+                    var = self.model.NewBoolVar(f'assign_e{employee_id}_s{shift_id}')
+                    self.assignments[(employee_id, shift_id)] = var
+                    self._on_shift[shift_id].append((employee_id, var))
+                    own.setdefault(self._ords[shift_id], []).append((shift_id, var))
 
         print(
             f'Eligible pairings: {len(self.assignments)} of '
@@ -405,10 +441,7 @@ class ScheduleOptimizerORTools:
             min_staff = shift.get('min_staff', 1)
             max_staff = shift.get('max_staff', min_staff + 2)
 
-            assignments_for_shift = [
-                var for emp_id in self.employees
-                if (var := self._var(emp_id, shift_id)) is not None
-            ]
+            assignments_for_shift = [var for _, var in self._on_shift[shift_id]]
 
             # Hard ceiling.
             self.model.Add(sum(assignments_for_shift) <= max_staff)
@@ -468,10 +501,9 @@ class ScheduleOptimizerORTools:
                     continue
 
                 qualifying = [
-                    var for emp_id, employee in self.employees.items()
-                    if skill in set(employee.get('skills', []))
-                    and (employee.get('skill_levels') or {}).get(skill, 0) >= level
-                    and (var := self._var(emp_id, shift_id)) is not None
+                    var for emp_id, var in self._on_shift[shift_id]
+                    if skill in self.employees[emp_id].get('skills', [])
+                    and (self.employees[emp_id].get('skill_levels') or {}).get(skill, 0) >= level
                 ]
 
                 shortfall = self.model.NewIntVar(
@@ -566,26 +598,27 @@ class ScheduleOptimizerORTools:
         External assignments are fixed neighbours: a decision shift meeting
         one is forced off.
         """
-        for employee_id, employee in self.employees.items():
+        for employee_id, employee in self._each_employee():
             # The employee's own requirement (#838): a contract can ask for
             # more rest than the organization's default. Cliques are cached
             # per rest value, so a workforce on two or three distinct values
             # costs two or three sweeps, not one per person.
             rest_minutes = self._rest_minutes(employee)
-            for clique in self._conflict_cliques(rest_minutes):
-                present = [
-                    v for sid in clique
-                    if (v := self._var(employee_id, sid)) is not None
-                ]
-                if len(present) > 1:
-                    self.model.AddAtMostOne(present)
-
-            for ext in self.external_by_employee[employee_id]:
-                ext_start, ext_end = self._abs_bounds(ext)
-                for sid, (start, end) in self._bounds.items():
-                    if start < ext_end + rest_minutes and ext_start < end + rest_minutes:
-                        if (v := self._var(employee_id, sid)) is not None:
-                            self.model.Add(v == 0)
+            cliques_of = self._conflict_cliques(rest_minutes)
+            external = [self._abs_bounds(ext) for ext in self.external_by_employee[employee_id]]
+            present: Dict[int, List] = {}
+            for sid, var in self._own(employee_id):
+                for clique in cliques_of.get(sid, []):
+                    present.setdefault(clique, []).append(var)
+                start, end = self._bounds[sid]
+                if any(
+                    start < ext_end + rest_minutes and ext_start < end + rest_minutes
+                    for ext_start, ext_end in external
+                ):
+                    self.model.Add(var == 0)
+            for clique_vars in present.values():
+                if len(clique_vars) > 1:
+                    self.model.AddAtMostOne(clique_vars)
 
     def _rest_minutes(self, employee: Dict) -> int:
         """
@@ -599,10 +632,11 @@ class ScheduleOptimizerORTools:
             hours = self.constraints_config.get('min_hours_between_shifts', 8)
         return math.ceil(float(hours) * 60 - 1e-9)
 
-    def _conflict_cliques(self, rest_minutes: int) -> List[List[str]]:
+    def _conflict_cliques(self, rest_minutes: int) -> Dict[str, List[int]]:
         """
-        Maximal cliques (of two or more shifts) of the conflict graph for one
-        rest value, by a sweep over the rest-extended intervals.
+        The maximal cliques (of two or more shifts) of the conflict graph each
+        shift belongs to, as clique numbers, for one rest value: found by a
+        sweep over the rest-extended intervals.
 
         Ends sort before starts at the same instant: the intervals are
         half-open, so a shift starting exactly when another's rest runs out
@@ -620,7 +654,8 @@ class ScheduleOptimizerORTools:
             events.append((end + rest_minutes, 0, sid))
         events.sort(key=lambda e: (e[0], e[1]))
 
-        cliques: List[List[str]] = []
+        cliques_of: Dict[str, List[int]] = {}
+        found = 0
         active: Dict[str, None] = {}  # insertion-ordered set
         grew = False
         for _, is_start, sid in events:
@@ -629,12 +664,14 @@ class ScheduleOptimizerORTools:
                 grew = True
             else:
                 if grew and len(active) > 1:
-                    cliques.append(list(active))
+                    for member in active:
+                        cliques_of.setdefault(member, []).append(found)
+                    found += 1
                 grew = False
                 del active[sid]
 
-        self._clique_cache[rest_minutes] = cliques
-        return cliques
+        self._clique_cache[rest_minutes] = cliques_of
+        return cliques_of
 
     def _parse_time(self, time_str: str) -> int:
         """Parse time string to minutes since midnight."""
@@ -660,12 +697,7 @@ class ScheduleOptimizerORTools:
         integer the model could hold, so building it raised and the run fell
         back to greedy.
         """
-        # Decision shifts per date: the same for every employee.
-        shifts_by_date: Dict[str, List[str]] = {}
-        for shift_id, shift in self.shifts.items():
-            shifts_by_date.setdefault(shift['date'], []).append(shift_id)
-
-        for employee_id, employee in self.employees.items():
+        for employee_id, employee in self._each_employee():
             # Pre-existing external minutes per date.
             external_minutes_by_date: Dict[str, int] = {}
             for ext in self.external_by_employee[employee_id]:
@@ -673,16 +705,12 @@ class ScheduleOptimizerORTools:
                     external_minutes_by_date.get(ext['date'], 0) + self._shift_minutes(ext)
                 )
 
-            dates = set(shifts_by_date) | set(external_minutes_by_date)
-            for date in dates:
+            for pairs in self._own_by_ord[employee_id].values():
+                date = self.shifts[pairs[0][0]]['date']
                 budget_minutes = self._cap_minutes(self._daily_budget_hours(employee, date))
-                terms = [
-                    v * self._minutes[sid]
-                    for sid in shifts_by_date.get(date, [])
-                    if (v := self._var(employee_id, sid)) is not None
-                ]
                 self.model.Add(
-                    sum(terms) + external_minutes_by_date.get(date, 0) <= budget_minutes
+                    sum(v * self._minutes[sid] for sid, v in pairs)
+                    + external_minutes_by_date.get(date, 0) <= budget_minutes
                 )
 
     def _add_max_hours_constraints(self):
@@ -697,20 +725,7 @@ class ScheduleOptimizerORTools:
         In minutes, for the reason given in _add_daily_hours_constraints: five
         8.5h shifts are 42.5h, which whole hours read as exactly 40 (#834).
         """
-        # The decision shifts inside each window, per anchor day: they depend
-        # only on the shifts, so they are listed once rather than re-filtered
-        # from every shift for every employee and anchor.
-        window_shifts: Dict[int, List[str]] = {}
-
-        def shifts_in_window(anchor: int) -> List[str]:
-            if anchor not in window_shifts:
-                window_shifts[anchor] = [
-                    sid for o in range(anchor, anchor + 7)
-                    for sid in self._shifts_by_ord.get(o, [])
-                ]
-            return window_shifts[anchor]
-
-        for employee_id, employee in self.employees.items():
+        for employee_id, employee in self._each_employee():
             max_hours = employee.get('max_hours_per_week')
             if not max_hours:
                 continue
@@ -723,12 +738,14 @@ class ScheduleOptimizerORTools:
                 for ext in externals
             ]
 
-            anchor_days = {o for o, _ in external_ord} | set(self._shifts_by_ord)
-            for anchor in anchor_days:
+            # A window starting on a day without work holds no more than the one
+            # that starts on the next day with some.
+            own = self._own_by_ord[employee_id]
+            for anchor in {o for o, _ in external_ord} | set(own):
                 terms = [
                     v * self._minutes[sid]
-                    for sid in shifts_in_window(anchor)
-                    if (v := self._var(employee_id, sid)) is not None
+                    for o in range(anchor, anchor + 7)
+                    for sid, v in own.get(o, [])
                 ]
                 fixed = sum(m for o, m in external_ord if anchor <= o < anchor + 7)
                 self.model.Add(sum(terms) + fixed <= cap_minutes)
@@ -747,7 +764,7 @@ class ScheduleOptimizerORTools:
             return
         first, last = min(self._shifts_by_ord), max(self._shifts_by_ord)
 
-        for employee_id, employee in self.employees.items():
+        for employee_id, employee in self._each_employee():
             weekly_cap = employee.get('max_hours_per_week')
             for limit in employee.get('average_hours') or []:
                 length = 7 * limit['weeks']
@@ -772,8 +789,7 @@ class ScheduleOptimizerORTools:
                     terms = [
                         (v, self._minutes[sid])
                         for o in range(lo, hi + 1)
-                        for sid in self._shifts_by_ord.get(o, [])
-                        if (v := self._var(employee_id, sid)) is not None
+                        for sid, v in self._own_by_ord[employee_id].get(o, [])
                     ]
                     # The weekly cap often keeps a window within the average by
                     # itself, and such a constraint only slows the solver down.
@@ -804,13 +820,13 @@ class ScheduleOptimizerORTools:
         if cached is not None:
             return cached
 
-        shifts_by_ord = self._shifts_by_ord
+        own = self._own_by_ord[employee_id]
         external_ords = {
             datetime.strptime(ext['date'], '%Y-%m-%d').toordinal()
             for ext in self.external_by_employee.get(employee_id, [])
         }
 
-        all_ords = set(shifts_by_ord) | external_ords | set(self._span)
+        all_ords = set(self._shifts_by_ord) | external_ords | set(self._span)
         if not all_ords:
             self._day_worked_cache[employee_id] = {}
             return {}
@@ -819,24 +835,16 @@ class ScheduleOptimizerORTools:
         for o in range(min(all_ords), max(all_ords) + 1):
             if o in external_ords:
                 day_worked[o] = 1  # fixed external work
-            elif o in shifts_by_ord and (
-                day_vars := [
-                    v for sid in shifts_by_ord[o]
-                    if (v := self._var(employee_id, sid)) is not None
-                ]
-            ):
+            elif o in own:
                 var = self.model.NewBoolVar(f'worked_e{employee_id}_o{o}')
-                self.model.AddMaxEquality(var, day_vars)
+                self.model.AddMaxEquality(var, [v for _, v in own[o]])
                 day_worked[o] = var
             else:
                 # No shift that day, no external work, OR every shift that day
                 # is one this employee cannot take (lacks the skill, or booked
-                # off). All three mean the same thing here: not worked. The
-                # `day_vars` guard is load-bearing — `AddMaxEquality` over an
-                # EMPTY list is unsatisfiable, so without it an employee
-                # ineligible for every shift on one day made the whole model
-                # INFEASIBLE. That could not happen while a variable existed
-                # for every pairing.
+                # off). All three mean the same thing here: not worked. Kept
+                # apart because `AddMaxEquality` over an EMPTY list is
+                # unsatisfiable and would make the whole model INFEASIBLE.
                 day_worked[o] = 0
 
         self._day_worked_cache[employee_id] = day_worked
@@ -850,7 +858,7 @@ class ScheduleOptimizerORTools:
         Mirrors the validator's consecutive-days rule (evaluateCandidate step 7),
         which the old model only expressed as a soft objective penalty.
         """
-        for employee_id, employee in self.employees.items():
+        for employee_id, employee in self._each_employee():
             max_consec = employee.get('max_consecutive_days')
             if not max_consec:
                 continue
@@ -979,12 +987,8 @@ class ScheduleOptimizerORTools:
         """
         upper = sum(self._shift_minutes(s) for s in self.shifts.values())
         loads = []
-        for emp_id in self.employees:
-            terms = [
-                v * self._shift_minutes(shift)
-                for shift_id, shift in self.shifts.items()
-                if (v := self._var(emp_id, shift_id)) is not None
-            ]
+        for emp_id, _ in self._each_employee():
+            terms = [v * self._minutes[sid] for sid, v in self._own(emp_id)]
             if not terms:
                 continue
             load = self.model.NewIntVar(0, upper, f'load_e{emp_id}')
@@ -1103,7 +1107,7 @@ class ScheduleOptimizerORTools:
         if not self._span:
             return terms, bound
         span_start, span_end = self._span
-        for employee_id, employee in self.employees.items():
+        for employee_id, employee in self._each_employee():
             if not any(c.get('min_consecutive_days_off') for c in employee.get('contract_terms') or []):
                 continue
 
@@ -1230,25 +1234,20 @@ class ScheduleOptimizerORTools:
         if len(self.employees) < 2:
             return [], 0  # Nothing to balance.
 
-        by_date: Dict[str, List[str]] = {}
-        for shift_id, shift in self.shifts.items():
-            if matches(shift):
-                by_date.setdefault(shift['date'], []).append(shift_id)
-        if not by_date:
+        matching = {sid for sid, shift in self.shifts.items() if matches(shift)}
+        if not matching:
             return [], 0
 
-        upper = len(by_date)
+        upper = len({self._ords[sid] for sid in matching})
         loads = []
         max_fixed = 0
-        for emp_id in self.employees:
+        for emp_id, _ in self._each_employee():
             day_flags = []
-            for date, shift_ids in by_date.items():
-                day_vars = [
-                    v for sid in shift_ids if (v := self._var(emp_id, sid)) is not None
-                ]
+            for o, pairs in self._own_by_ord[emp_id].items():
+                day_vars = [v for sid, v in pairs if sid in matching]
                 if not day_vars:
                     continue
-                flag = self.model.NewBoolVar(f'{label}_e{emp_id}_{date}')
+                flag = self.model.NewBoolVar(f'{label}_e{emp_id}_o{o}')
                 self.model.AddMaxEquality(flag, day_vars)
                 day_flags.append(flag)
 
@@ -1318,7 +1317,7 @@ class ScheduleOptimizerORTools:
         )
 
         terms, bound = [], 0
-        for emp_id in self.employees:
+        for emp_id, _ in self._each_employee():
             streaks = self.employees[emp_id].get('consecutive_category_periods', {}) or {}
             for key, matches in categories:
                 if streaks.get(key, 0) < threshold:
@@ -1331,10 +1330,7 @@ class ScheduleOptimizerORTools:
                     bound += scale
                     continue
 
-                day_vars = [
-                    v for shift_id, shift in self.shifts.items()
-                    if matches(shift) and (v := self._var(emp_id, shift_id)) is not None
-                ]
+                day_vars = [v for sid, v in self._own(emp_id) if matches(self.shifts[sid])]
                 if not day_vars:
                     continue  # cannot work the category this period — nothing to charge
 
@@ -1807,11 +1803,16 @@ def main():
     
     # Create optimizer and solve
     try:
-        optimizer = ScheduleOptimizerORTools(problem_data)
-        optimizer.build_model()
+        optimizer = ScheduleOptimizerORTools(
+            problem_data, build_deadline=PROCESS_START + args.time_limit - MIN_SOLVE_SECONDS
+        )
+        try:
+            optimizer.build_model()
+        except BuildTimeout:
+            pass  # solve_time_budget finds no time left and says so below
         # Since process start: interpreter, ortools import, input and build.
         elapsed = time.monotonic() - PROCESS_START
-        print(f'Ready to search {elapsed:.2f}s after start', file=sys.stderr)
+        print(f'Build ended {elapsed:.2f}s after start', file=sys.stderr)
         budget = solve_time_budget(args.time_limit, elapsed)
         if budget is None:
             # UNKNOWN is what CP-SAT itself reports for a limit reached with no
