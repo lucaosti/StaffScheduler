@@ -17,13 +17,13 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
-import { ACTIVE_ASSIGNMENT, liveShift, SHIFT_HOURS_SQL, WORKED_ASSIGNMENT } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, ASSIGNED_STAFF_SQL, liveShift, SHIFT_HOURS_SQL, WORKED_ASSIGNMENT } from '../utils/sql';
 import { PendingApprovalService } from './PendingApprovalService';
 import { memberCondition, unitCondition, visibleSchedule } from './access/AccessPolicy';
 
 /**
  * Sargable month window: [first day of current month, first day of next month).
- * Keeps idx_date usable, unlike MONTH(...)/YEAR(...) predicates.
+ * Keeps the index on the date usable, unlike MONTH(...)/YEAR(...) predicates.
  */
 const MONTH_WINDOW = `s.date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
         AND s.date < DATE_FORMAT(CURDATE() + INTERVAL 1 MONTH, '%Y-%m-01')`;
@@ -174,9 +174,7 @@ export class DashboardService {
     const coverageQuery = `
         SELECT
           COUNT(*) as total_shifts,
-          COUNT(CASE WHEN (
-            SELECT COUNT(*) FROM shift_assignments sa WHERE sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT}
-          ) >= s.min_staff THEN 1 END) as covered_shifts
+          COUNT(CASE WHEN ${ASSIGNED_STAFF_SQL} >= s.min_staff THEN 1 END) as covered_shifts
         FROM shifts s
         WHERE ${MONTH_WINDOW}
           AND ${shown}

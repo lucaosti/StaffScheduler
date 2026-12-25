@@ -28,7 +28,7 @@ import { Pool, RowDataPacket } from 'mysql2/promise';
 import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shared';
 import { Schedule } from '../types';
 import { logger } from '../config/logger';
-import { ACTIVE_ASSIGNMENT, liveShift } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, liveShift, SCHEDULE_TOTALS_SQL } from '../utils/sql';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 
 type ScheduleShift = ScheduleWithShifts['shifts'][number];
@@ -42,14 +42,10 @@ export class ScheduleOptimizationOrchestrator {
         s.id, s.name, s.department_id, s.start_date, s.end_date,
         s.status, s.published_at, s.notes, s.created_at, s.updated_at,
         d.name as department_name,
-        COUNT(DISTINCT sh.id) as total_shifts,
-        COUNT(DISTINCT sa.id) as total_assignments
+        ${SCHEDULE_TOTALS_SQL}
       FROM schedules s
       LEFT JOIN departments d ON s.department_id = d.id
-      LEFT JOIN shifts sh ON s.id = sh.schedule_id AND ${liveShift('sh')}
-      LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
-      WHERE s.id = ?
-      GROUP BY s.id`,
+      WHERE s.id = ?`,
       [id]
     );
     if (rows.length === 0) return null;
@@ -179,19 +175,15 @@ export class ScheduleOptimizationOrchestrator {
         s.id, s.name, s.department_id, s.start_date, s.end_date,
         s.status, s.published_at, s.notes, s.created_at, s.updated_at,
         d.name as department_name,
-        COUNT(DISTINCT sh2.id) as total_shifts,
-        COUNT(DISTINCT sa.id) as total_assignments
+        ${SCHEDULE_TOTALS_SQL}
       FROM schedules s
       LEFT JOIN departments d ON s.department_id = d.id
-      LEFT JOIN shifts sh2 ON s.id = sh2.schedule_id AND ${liveShift('sh2')}
-      LEFT JOIN shift_assignments sa ON sh2.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
       WHERE s.id IN (
         SELECT DISTINCT sh.schedule_id
         FROM shifts sh
         JOIN shift_assignments sa ON sh.id = sa.shift_id
         WHERE sa.user_id = ?
       ) AND ${visibleSchedule(draftUnitIds, 's.id')}${scope ? ` AND ${scope.sql}` : ''}
-      GROUP BY s.id
       ORDER BY s.start_date DESC`,
       [userId, ...(scope?.params ?? [])]
     );

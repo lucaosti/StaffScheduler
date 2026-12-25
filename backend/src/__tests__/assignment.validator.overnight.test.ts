@@ -91,7 +91,7 @@ describe('AssignmentValidator.checkConflicts', () => {
     // Without this, a 22:00-06:00 shift dated the 1st is never even considered
     // as a conflict for a 02:00-08:00 shift dated the 2nd.
     expect(sql).toContain('BETWEEN DATE_SUB(?, INTERVAL 1 DAY) AND DATE_ADD(?, INTERVAL 1 DAY)');
-    // Still filtered by date, so idx_date stays usable: correctness must not
+    // Still filtered by date, so the index stays usable: correctness must not
     // cost a full scan of every assignment the user has ever held.
     expect(sql).not.toContain('AND s.date =');
   });

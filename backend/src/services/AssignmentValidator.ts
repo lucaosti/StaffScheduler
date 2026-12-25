@@ -31,7 +31,7 @@
  * test alone is correct but would scan every assignment the user has ever had.
  * A shift cannot run longer than 24 hours, so only the day before, the day
  * itself and the day after can possibly overlap — and `s.date BETWEEN ? AND ?`
- * keeps `idx_date` usable, which a computed-column comparison would not.
+ * keeps the index on the date usable, which a computed-column comparison would not.
  *
  * @author Luca Ostinelli
  */
