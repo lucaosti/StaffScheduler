@@ -80,6 +80,31 @@ describeOrtools('schedule_optimizer.py time budget', () => {
     expect(result.error).toMatch(/building the model took .* time limit/);
   });
 
+  it('stops a build that would outlast the budget (#928)', () => {
+    // Everyone can take every shift: 1.8 million pairings, many times what
+    // fits in two seconds.
+    const problem: OptimizationProblem = {
+      shifts: Array.from({ length: 600 }, (_, i) => ({
+        id: `s${i}`,
+        date: `2026-03-${String((i % 28) + 1).padStart(2, '0')}`,
+        start_time: '09:00',
+        end_time: '17:00',
+        min_staff: 1,
+      })),
+      employees: Array.from({ length: 3000 }, (_, i) => ({
+        id: `e${i}`,
+        max_hours_per_week: 40,
+        skills: [],
+        unavailable_dates: [],
+      })),
+    };
+
+    const result = solveCpSat(problem, process.env, 2);
+
+    expect(result.status).toBe('UNKNOWN');
+    expect(Number(/building the model took ([\d.]+)s/.exec(result.error ?? '')?.[1])).toBeLessThan(3);
+  });
+
   it('counts the ortools import against the budget, measuring from process start', () => {
     // The import alone takes a few hundred milliseconds; a clock started
     // after it (as it once was) reported a few milliseconds for a tiny model.
