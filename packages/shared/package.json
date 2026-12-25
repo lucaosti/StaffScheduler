@@ -1,6 +1,6 @@
 {
   "name": "@staff-scheduler/shared",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Domain types and Zod schemas shared between backend and frontend — the single source of truth for the API contract.",
   "main": "dist/index.js",
