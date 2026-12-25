@@ -353,23 +353,21 @@ const Schedule: React.FC = () => {
       )}
 
       {filter.canRead && viewMode === 'month' && (
-        <QueryState
-          isLoading={monthQuery.isLoading}
-          isError={monthQuery.isError}
-          error={monthQuery.error}
-          onRetry={monthQuery.refetch}
-        >
-          <MonthView
-            isNarrow={isNarrow}
-            monthLoading={monthLoading}
-            monthGridDates={monthGridDates}
-            shiftsByDate={shiftsByDate}
-            selectedMonth={selectedWeek}
-            todayKey={todayKey}
-            formatDate={formatDate}
-            holidayOn={holidayOn}
-          />
-        </QueryState>
+        <>
+          {monthQuery.isError && <ErrorAlert error={monthQuery.error} onRetry={monthQuery.refetch} />}
+          {!monthQuery.isLoadingError && (
+            <MonthView
+              isNarrow={isNarrow}
+              monthLoading={monthLoading}
+              monthGridDates={monthGridDates}
+              shiftsByDate={shiftsByDate}
+              selectedMonth={selectedWeek}
+              todayKey={todayKey}
+              formatDate={formatDate}
+              holidayOn={holidayOn}
+            />
+          )}
+        </>
       )}
 
       <div className="row mt-4">
