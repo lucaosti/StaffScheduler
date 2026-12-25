@@ -10,6 +10,10 @@
  * one and the next are published. The demo departments get history up to their
  * own first schedule, so the demo accounts have a past as well.
  *
+ * Each role is granted for the unit of the person. The pages refuse a list of
+ * more than 5000 rows (#1351), so no organization of this size can give its
+ * people a role over the whole of it.
+ *
  * WHY SQL AND NOT THE API. Ten thousand people over three years are about seven
  * million assignments: through the write path that is days, set-based it is
  * minutes. The rows respect the rules the API enforces, which the validator
@@ -72,9 +76,10 @@ async function people(db: mysql.Connection): Promise<void> {
       WHERE d.name LIKE 'Load %'`
   );
   await db.query(
-    `INSERT INTO user_roles (user_id, role_id)
-     SELECT u.id, r.id
+    `INSERT INTO user_roles (user_id, role_id, scope_org_unit_id)
+     SELECT u.id, r.id, uo.org_unit_id
        FROM users u
+       JOIN user_org_units uo ON uo.user_id = u.id
        JOIN roles r ON r.name = IF(EXISTS (SELECT 1 FROM departments d WHERE d.manager_id = u.id), 'Manager', 'Employee')
       WHERE u.employee_id LIKE 'LOAD%'`
   );
