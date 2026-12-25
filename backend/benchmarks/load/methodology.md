@@ -11,6 +11,7 @@ so a figure there can be read without re-reading the scripts.
 | Path | Role |
 |---|---|
 | `run.sh` | Scenario driver: `load`, `race`, `chaos`, `all`, `down`. All knobs are environment variables listed in its header. |
+| `seed-large.ts` | Adds thousands of people and years of history to the demo seed (`LOAD_PEOPLE`, `LOAD_YEARS`). |
 | `driver-compose.sh` + `compose.yml` | Runtime driver for a Docker host (workstation, CI). Default. |
 | `driver-instances.sh` | Runtime driver for a host without a Docker daemon: Singularity/Apptainer instances on the loopback interface. `LOAD_DRIVER=instances`. |
 | `k6/lib.js` | Credentials from the demo seed, session login, the per-request record. |
@@ -39,6 +40,22 @@ The request limit is raised (`LOAD_RATE_LIMIT_MAX`) so the handlers are measured
 Set `LOAD_RATE_LIMIT_MAX=200`, the default of the application, to measure the
 limiter: 429s are reported in their own column (`throttled`).
 
+## Size of the database (`seed-large.ts`)
+
+The demo seed holds a few dozen people. `LOAD_PEOPLE=N` adds N more after it;
+0, the default, adds nothing. They sit in departments of 50 named `Load <n>`,
+the first person of each being its manager, and have worked for `LOAD_YEARS`
+years (default 3): periods of 28 days with three shifts a day, five days worked
+in seven, a clock-in per shift, leave with its decision, notifications and
+audit entries. Past periods are archived, the current and the next one are
+published. A global limit of 48 h a week averaged over 17 weeks is active, so
+the rule that reads the most history is part of every check. The demo
+departments get the same history, up to their first schedule.
+
+`tables.tsv` records rows and bytes per table before the load starts. The
+buffer pool of MySQL is `LOAD_DB_BUFFER` (default 1G): whether the data fits in
+it decides how much of a figure is disk, so the two are read together.
+
 ## Sessions and workload (`k6/load.js`)
 
 Closed model: each virtual user is one long-lived session (cookie jar kept
@@ -48,9 +65,10 @@ across iterations) that performs one action of its role, then thinks for
 - **Roles.** Slot 1 is the administrator; `MANAGER_SHARE` of the rest are
   managers (cycling through the three seeded ones, so several sessions share a
   manager and contend for the same approvals); the rest are employees, those of
-  a managed department first. Credentials come only from the demo seed:
-  emails from `scripts/fixtures/demo/data.json`, the password from the
-  `DEMO_PASSWORD` constant of `scripts/seed-demo.ts`.
+  a managed department first. Emails come from `scripts/fixtures/demo/data.json`
+  and, with `LOAD_PEOPLE`, from the accounts of `seed-large.ts`: four per
+  department, so a larger load also spreads over more departments. All of them
+  use the `DEMO_PASSWORD` constant of `scripts/seed-demo.ts`.
 - **Employee:** 50 % reads (dashboard, own assignments, own schedules,
   notifications); 20 % time-off request; 15 % swap request (own future
   assignment → swap candidates → `POST /shift-swap`); 15 % answer an incoming
@@ -100,6 +118,13 @@ everywhere else.
 `error_rate` = errors ÷ requests. `envelope_violations` counts responses that
 arrived without `{success, error.code}` (an nginx HTML 502, an empty body);
 `timeouts` counts requests that got no answer in time — a hang.
+
+**Which part gives way** is read from two files. `usage.csv` has the mean CPU
+cores and the peak memory of each component (backend replicas, solver, MySQL,
+Redis, nginx, k6) from samples taken every 5 s: a component near its limit
+while the others are idle is the bottleneck, and k6 near its own means the
+measurement is of the harness. `statements.tsv` has the 30 SQL statements that
+cost MySQL the most time during the load, from `performance_schema`.
 
 **Generation** (`generate.csv`) is measured end to end, enqueue to `completed`,
 polled once a second; the table records which engine ran and whether it
