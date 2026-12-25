@@ -191,6 +191,8 @@ write_lb_conf() {
     echo "http {"
     echo "  access_log off;"
     for t in client_body proxy fastcgi uwsgi scgi; do echo "  ${t}_temp_path $dir/tmp/$t;"; done
+    # The variables that the production directives use.
+    sed -n '/^map /,/^}/p' "$SRC/ops/nginx/backend-lb.conf"
     echo "  upstream backend_pool {"
     printf '%s' "$upstream"
     echo "  }"
@@ -209,6 +211,8 @@ write_lb_conf() {
 
 start_lb() {
   start_instance "$NGINX_SIF" lb
+  # A rejected configuration would otherwise show only as a service that never answers.
+  in_instance lb nginx -t -q -p "$WORK/nginx" -c "$WORK/nginx/nginx.conf"
   in_instance lb nginx -p "$WORK/nginx" -c "$WORK/nginx/nginx.conf" -g 'daemon off;' >>"$WORK/nginx/stdout.log" 2>&1 &
   remember lb $!
   wait_for lb in_instance lb wget -q -O /dev/null "http://127.0.0.1:$LB_PORT/api/v1/health"
