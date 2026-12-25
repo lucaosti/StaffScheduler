@@ -28,6 +28,7 @@ jest.mock('../services/PolicyService');
 jest.mock('../services/PolicyExceptionService');
 jest.mock('../services/PolicyValidator');
 
+import { COMPLIANCE_PRESETS } from '../services/CompliancePresetService';
 import { PolicyService } from '../services/PolicyService';
 import { PolicyExceptionService } from '../services/PolicyExceptionService';
 import { PolicyValidator } from '../services/PolicyValidator';
@@ -334,6 +335,8 @@ describe('policies CRUD', () => {
 });
 
 describe('compliance presets', () => {
+  const ruleCount = COMPLIANCE_PRESETS.eu_basic_limits.rules.length;
+
   it('GET /presets lists the available presets without touching the DB', async () => {
     const res = await request(mountApp()).get('/api/policies/presets');
     expect(res.status).toBe(200);
@@ -350,8 +353,8 @@ describe('compliance presets', () => {
     const res = await request(mountApp()).post('/api/policies/presets/eu_basic_limits/apply');
 
     expect(res.status).toBe(200);
-    expect(res.body.data).toHaveLength(3);
-    expect(PolicyService.prototype.create).toHaveBeenCalledTimes(3);
+    expect(res.body.data).toHaveLength(ruleCount);
+    expect(PolicyService.prototype.create).toHaveBeenCalledTimes(ruleCount);
     // Every rule lands as a global policy, not scoped to a schedule/org unit.
     for (const call of (PolicyService.prototype.create as jest.Mock).mock.calls) {
       expect(call[0].scopeType).toBe('global');
@@ -376,8 +379,8 @@ describe('compliance presets', () => {
       5,
       expect.objectContaining({ policyValue: { hours: 11 } })
     );
-    // The other two rules (no existing row) still go through create.
-    expect(PolicyService.prototype.create).toHaveBeenCalledTimes(2);
+    // The other rules (no existing row) still go through create.
+    expect(PolicyService.prototype.create).toHaveBeenCalledTimes(ruleCount - 1);
   });
 
   it('POST /presets/:code/apply 400s for an unknown preset key', async () => {
