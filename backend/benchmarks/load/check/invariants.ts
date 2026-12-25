@@ -102,9 +102,11 @@ async function validatorViolations(pool: Pool): Promise<Finding[]> {
       [Number(schedule.id)]
     );
     const assignmentIdOf = new Map(live.map((r) => [`${r.user_id}:${r.shift_id}`, Number(r.id)]));
+    // An approved swap can bring in a person of another department, whom this problem does not know.
+    const known = new Set(problem.employees.map((e) => e.id));
     const violations = findConstraintViolations(
       problem,
-      live.map((r) => ({ employeeId: String(r.user_id), shiftId: String(r.shift_id) }))
+      live.filter((r) => known.has(String(r.user_id))).map((r) => ({ employeeId: String(r.user_id), shiftId: String(r.shift_id) }))
     );
     for (const v of violations) {
       const shiftIds = [...v.shiftIds].sort();

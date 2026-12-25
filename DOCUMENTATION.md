@@ -2399,6 +2399,10 @@ serve traffic. The default compose file runs a single backend; the
 docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --scale backend=2
 ```
 
+Each replica opens up to `DB_POOL_LIMIT` connections (30 in compose), so keep
+`DB_POOL_LIMIT` times the replicas under MySQL's `max_connections`, 151 by
+default. How much a second replica adds is in `backend/benchmarks/performance.md`.
+
 **`TRUST_PROXY_HOPS` is `1` in both compose layouts.** Express does not
 trust `X-Forwarded-For`/`X-Forwarded-Proto` by default, so without it every
 request's `req.ip` resolves to the proxy's own address rather than the
@@ -3085,7 +3089,7 @@ backend/benchmarks/load/run.sh race    # many concurrent POST /assignments for o
 backend/benchmarks/load/run.sh chaos   # MySQL, Redis and one backend replica stopped and restarted mid-load
 ```
 
-Each run records per-request latency and outcome (k6), reports throughput, exact latency percentiles and error rates per operation group, and afterwards checks MySQL for double bookings, validator violations, approvals decided twice and lost writes, against a baseline taken after seeding. It runs on Docker Compose by default and on Singularity/Apptainer instances (`LOAD_DRIVER=instances`) where there is no Docker daemon. How every figure is measured is in `backend/benchmarks/load/methodology.md`.
+Each run records per-request latency and outcome (k6), reports throughput, exact latency percentiles and error rates per operation group, and afterwards checks MySQL for double bookings, validator violations, approvals decided twice and lost writes, against a baseline taken after seeding. It runs on Docker Compose by default and on Singularity/Apptainer instances (`LOAD_DRIVER=instances`) where there is no Docker daemon. How every figure is measured is in `backend/benchmarks/load/methodology.md`; the results, with the size of organization the system carries and the part that gives way first, are in `backend/benchmarks/performance.md`.
 
 ---
 

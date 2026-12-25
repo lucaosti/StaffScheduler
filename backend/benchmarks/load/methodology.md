@@ -124,7 +124,10 @@ cores and the peak memory of each component (backend replicas, solver, MySQL,
 Redis, nginx, k6) from samples taken every 5 s: a component near its limit
 while the others are idle is the bottleneck, and k6 near its own means the
 measurement is of the harness. `statements.tsv` has the 40 SQL statements that
-cost MySQL the most time during the load, from `performance_schema`.
+cost MySQL the most time during the load, from `performance_schema`. Each backend
+keeps 50 prepared statements per connection and MySQL forgets the figures of the
+ones it closes, so statements built in many shapes (lists of ids, optional
+filters) are under-counted: compare the total with the cores in `usage.csv`.
 
 **Generation** (`generate.csv`) is measured end to end, enqueue to `completed`,
 polled once a second; the table records which engine ran and whether it
@@ -181,7 +184,7 @@ schedules break the rest rules the validator checks).
 | Check | Definition |
 |---|---|
 | `double-booking` | two live assignments of one person overlapping in absolute time, using the API's own predicate (`shiftAbsEnd`, overnight-aware) |
-| `validator` | every non-archived schedule's live assignments through `findConstraintViolations`, on the problem `AutoScheduleInputLoader` builds |
+| `validator` | every non-archived schedule's live assignments through `findConstraintViolations`, on the problem `AutoScheduleInputLoader` builds; people of another department, whom a swap can bring in, are left out |
 | `decided-twice` | more than one final decision per entity in the audit trail, more than one unavailability row per time-off request, or a workflow step decided twice |
 | `decision-effect` | a decided approval whose entity is still pending with no later step, or carries the opposite outcome |
 | `lost-write` | a create acknowledged with 2xx whose row is gone, or a 2xx decision the database does not hold |
