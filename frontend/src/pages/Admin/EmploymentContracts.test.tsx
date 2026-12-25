@@ -63,6 +63,7 @@ const contract = (over: Record<string, unknown> = {}) => ({
   minHoursBetweenShifts: 11,
   minConsecutiveDaysOff: 2,
   minDaysOffPerPeriod: 3,
+  nightWork: false,
   ...over,
 });
 
@@ -109,6 +110,12 @@ describe('the catalogue', () => {
     expect(await screen.findByText('not constrained')).toBeInTheDocument();
   });
 
+  it('says which contract is for night workers', async () => {
+    getContracts.mockImplementation(() => okResponse([contract({ nightWork: true })]));
+    render(<EmploymentContracts />);
+    expect(await screen.findByRole('cell', { name: /full time.*normally works at night/i })).toBeInTheDocument();
+  });
+
   it('omits a blank limit from the request rather than sending zero', async () => {
     render(<EmploymentContracts />);
     await screen.findByRole('cell', { name: 'Full time' });
@@ -119,7 +126,7 @@ describe('the catalogue', () => {
 
     // Sending 0 for the untouched fields would cap someone at nothing.
     await waitFor(() =>
-      expect(createContract).toHaveBeenCalledWith({ name: 'Casual', maxHoursPerWeek: 20 })
+      expect(createContract).toHaveBeenCalledWith({ name: 'Casual', maxHoursPerWeek: 20, nightWork: false })
     );
   });
 });
@@ -130,6 +137,7 @@ describe('editing', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     expect(screen.getByLabelText('Name')).toHaveValue('Full time');
 
+    await userEvent.click(screen.getByLabelText('Normally works at night'));
     await userEvent.clear(screen.getByLabelText('Max hours / week'));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -137,7 +145,7 @@ describe('editing', () => {
     await waitFor(() =>
       expect(updateContract).toHaveBeenCalledWith(
         1,
-        expect.objectContaining({ name: 'Full time', maxHoursPerWeek: null, minHoursPerWeek: 0, maxHoursPerDay: 8 })
+        expect.objectContaining({ name: 'Full time', maxHoursPerWeek: null, minHoursPerWeek: 0, maxHoursPerDay: 8, nightWork: true })
       )
     );
     expect(await screen.findByRole('button', { name: 'Add contract' })).toBeInTheDocument();

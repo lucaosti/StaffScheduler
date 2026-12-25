@@ -58,6 +58,8 @@ export interface ContractLimits {
    * whatever period a schedule actually spans.
    */
   minDaysOffPerPeriod: number | null;
+  /** People on it normally work at night: the policy on night workers applies to them. */
+  nightWork: boolean;
 }
 
 /** The limits other layers can state too, merged over a whole period. */
@@ -88,6 +90,7 @@ const mapContract = (row: RowDataPacket): EmploymentContract => ({
   minHoursBetweenShifts: (row.min_hours_between_shifts as number | null) ?? null,
   minConsecutiveDaysOff: (row.min_consecutive_days_off as number | null) ?? null,
   minDaysOffPerPeriod: (row.min_days_off_per_period as number | null) ?? null,
+  nightWork: Boolean(row.night_work),
 });
 
 /**
@@ -133,8 +136,8 @@ export class EmploymentContractService {
       `INSERT INTO employment_contracts
          (name, description, max_hours_per_week, min_hours_per_week,
           max_hours_per_day, max_consecutive_days, min_hours_between_shifts,
-          min_consecutive_days_off, min_days_off_per_period)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          min_consecutive_days_off, min_days_off_per_period, night_work)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.name,
         input.description ?? null,
@@ -145,6 +148,7 @@ export class EmploymentContractService {
         input.minHoursBetweenShifts ?? null,
         input.minConsecutiveDaysOff ?? null,
         input.minDaysOffPerPeriod ?? null,
+        input.nightWork ?? false,
       ]
     );
     logger.info(`Employment contract created: ${input.name}`);
@@ -158,7 +162,7 @@ export class EmploymentContractService {
           SET name = ?, description = ?, is_active = ?,
               max_hours_per_week = ?, min_hours_per_week = ?, max_hours_per_day = ?,
               max_consecutive_days = ?, min_hours_between_shifts = ?,
-              min_consecutive_days_off = ?, min_days_off_per_period = ?
+              min_consecutive_days_off = ?, min_days_off_per_period = ?, night_work = ?
         WHERE id = ?`,
       [
         patch.name ?? current.name,
@@ -171,6 +175,7 @@ export class EmploymentContractService {
         patch.minHoursBetweenShifts !== undefined ? patch.minHoursBetweenShifts : current.minHoursBetweenShifts,
         patch.minConsecutiveDaysOff !== undefined ? patch.minConsecutiveDaysOff : current.minConsecutiveDaysOff,
         patch.minDaysOffPerPeriod !== undefined ? patch.minDaysOffPerPeriod : current.minDaysOffPerPeriod,
+        patch.nightWork ?? current.nightWork,
         id,
       ]
     );

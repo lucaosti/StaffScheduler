@@ -33,6 +33,7 @@ const CONTRACT = {
   minHoursBetweenShifts: null,
   minConsecutiveDaysOff: 2,
   minDaysOffPerPeriod: 2,
+  nightWork: false,
 };
 
 const inputs = (over: Partial<ScheduleInputs>): ScheduleInputs => ({

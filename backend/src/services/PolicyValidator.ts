@@ -12,6 +12,7 @@
  *   - `min_rest_hours`        -> { hours: number }
  *   - `max_hours_week`        -> { hours: number }
  *   - `max_average_hours_week` -> { hours: number, weeks: number }
+ *   - `max_average_hours_night` -> { hours: number, weeks: number }, hours a day
  *   - `max_consecutive_days`  -> { days: number }
  *   - `required_break`        -> { hours: number, minutes: number }, read by `shiftBreaks.ts`
  *   - `skill_required`        -> { skillIds: number[] }

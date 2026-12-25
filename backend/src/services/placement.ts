@@ -278,9 +278,9 @@ export const findUnplaceable = async (
   const limits = await readLimits(db, candidates, shifts);
   const userIds = [...new Set(candidates.map((c) => c.userId))];
   const span: [string, string] = [candidates[0].shift.date, candidates[candidates.length - 1].shift.date];
-  // The same for everyone on every day: only a global policy sets it.
-  const averageLimits = limits.get(span[0])!.get(candidates[0].userId)!.averageHours ?? [];
-  const averageReach = averageReachDays(averageLimits);
+  const averageReach = averageReachDays(
+    candidates.flatMap(({ shift, userId }) => limits.get(shift.date)!.get(userId)!.averageHours ?? [])
+  );
   const work = await readWork(db, userIds, span, Math.max(WINDOW_DAYS, averageReach), context);
   const leave = averageReach > 0 ? await readLeaveDays(db, userIds, ...span, averageReach) : new Map<number, string[]>();
   const addsSeats = !context.moving;
@@ -309,13 +309,17 @@ export const findUnplaceable = async (
     if (person.barred) {
       violations.push({ code: 'SKILL_POLICY', message: 'a policy requires a skill they do not hold that day' });
     }
+    const policy = limits.get(shift.date)!.get(userId)!;
     const compliance = checkCompliance({
       candidate: candidateOf(shift),
       existing: held
         .filter((other) => Math.abs(dateToMs(other.date) - dateToMs(shift.date)) <= WINDOW_DAYS * DAY_MS)
         .map((other, id) => ({ ...candidateOf(other), id })),
-      policy: limits.get(shift.date)!.get(userId)!,
-      averages: averageLimits.map((limit) => ({ ...limit, counted: countedMinutes(limit, held, leave.get(userId)) })),
+      policy,
+      averages: policy.averageHours?.map((limit) => ({
+        ...limit,
+        counted: countedMinutes(limit, held, leave.get(userId)),
+      })),
     });
     return [...violations, ...compliance.violations];
   };

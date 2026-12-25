@@ -89,6 +89,7 @@ const FULL_CONTRACT: DatedLimits = {
   minHoursBetweenShifts: 11,
   minConsecutiveDaysOff: 2,
   minDaysOffPerPeriod: 8,
+  nightWork: false,
 };
 
 describe('parseSkillLevels', () => {
@@ -262,6 +263,7 @@ describe('buildOptimizationProblem', () => {
         minHoursBetweenShifts: null,
         minConsecutiveDaysOff: null,
         minDaysOffPerPeriod: null,
+        nightWork: false,
       };
       const problem = buildOptimizationProblem(
         inputs({ contracts: new Map([[1, [FULL_CONTRACT, next]]]) })

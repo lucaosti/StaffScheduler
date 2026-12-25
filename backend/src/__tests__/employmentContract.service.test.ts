@@ -314,7 +314,7 @@ describe('contract CRUD', () => {
     const [, params] = execute.mock.calls[0];
     // `null` is "this contract does not constrain it" — distinct from zero, so
     // an unstated limit must not become one.
-    expect(params).toEqual(['Casual', null, null, null, null, null, null, null, null]);
+    expect(params).toEqual(['Casual', null, null, null, null, null, null, null, null, false]);
   });
 
   it('keeps current values for fields an update omits', async () => {
@@ -329,7 +329,7 @@ describe('contract CRUD', () => {
     const [, params] = execute.mock.calls[1];
     // name, description, isActive, weekly, minWeekly, daily, consecutive,
     // rest-between-shifts, consecutive-days-off, days-off-per-period, id
-    expect(params).toEqual(['Full time', null, true, 24, 0, 8, 5, 11, 2, 3, 1]);
+    expect(params).toEqual(['Full time', null, true, 24, 0, 8, 5, 11, 2, 3, false, 1]);
   });
 
   it('applies an override for every other limit field the patch supplies', async () => {
@@ -348,7 +348,7 @@ describe('contract CRUD', () => {
     });
 
     const [, params] = execute.mock.calls[1];
-    expect(params).toEqual(['Full time', null, true, 40, 10, 8, 6, 12, 3, 4, 1]);
+    expect(params).toEqual(['Full time', null, true, 40, 10, 8, 6, 12, 3, 4, false, 1]);
   });
 
   it('distinguishes clearing a limit from omitting it', async () => {

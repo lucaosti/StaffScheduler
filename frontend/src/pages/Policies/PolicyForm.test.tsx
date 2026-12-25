@@ -99,7 +99,7 @@ describe('<PolicyForm />', () => {
 
   it('offers the working-time policies only for the global scope', async () => {
     expect(keys()).toEqual([
-      'min_rest_hours', 'max_hours_week', 'max_average_hours_week', 'max_consecutive_days',
+      'min_rest_hours', 'max_hours_week', 'max_average_hours_week', 'max_average_hours_night', 'max_consecutive_days',
       'required_break', 'manual_assignment_locked', 'skill_required',
     ]);
     expect(within(screen.getByLabelText('Key')).getByText('Minimum rest between shifts')).toBeInTheDocument();

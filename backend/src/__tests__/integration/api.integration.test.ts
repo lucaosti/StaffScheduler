@@ -5432,6 +5432,26 @@ describe('working-time limits reach the optimizer (#838, #883)', () => {
     });
   });
 
+  it('limits the hours of people whose contract says they work at night (#1340)', async () => {
+    const twoDays: Array<[number, string, string]> = [[61, '09:00:00', '17:00:00'], [63, '09:00:00', '17:00:00']];
+    // One hour a day on average is six a week: no shift of eight hours fits.
+    await withPolicy('max_average_hours_night', { hours: 1, weeks: 1 }, async () => {
+      for (const [nightWork, created] of [[true, 0], [false, 2]] as const) {
+        const { scheduleId, personId } = await loneCandidateSchedule(twoDays);
+        const contract = await request(app)
+          .post('/api/v1/employment-contracts')
+          .set('Cookie', await authCookie())
+          .send({ name: `night-${tag()}`, nightWork });
+        expect(contract.body.data).toMatchObject({ nightWork });
+        await admin.query(
+          `INSERT INTO user_employment_contracts (user_id, contract_id, effective_from) VALUES (?, ?, '2020-01-01')`,
+          [personId, contract.body.data.id]
+        );
+        expect((await generate(scheduleId)).assignmentsCreated).toBe(created);
+      }
+    });
+  });
+
   // 8 h a week over 17 weeks are 136 h: 17 shifts of 8 h, wherever they fall in the window.
   it.each([
     ['leaves room for one shift', 16, false, 1],

@@ -31,7 +31,13 @@
  *
  * The limit on average hours (`max_average_hours_week`) has one layer, the
  * policy: a contract caps each week, not an average. Every active policy holds,
- * because two with different periods have no strictest.
+ * because two with different periods have no strictest. For people whose
+ * contract says they normally work at night, `max_average_hours_night` is one
+ * more such limit.
+ *
+ * WHY THE CONTRACT SAYS WHO WORKS AT NIGHT. Told from the shifts, it would
+ * change with the schedule being made: a shift would decide the limit it is
+ * judged by.
  *
  * WHY BATCHED. The optimizer resolves a whole candidate pool at once and the
  * compliance check one person; four queries for either, rather than four per
@@ -75,6 +81,9 @@ export const DEFAULT_WORKING_TIME_LIMITS: WorkingTimeLimits = {
   minRestHoursBetweenShifts: Number(SETTINGS['scheduling.min_hours_between_shifts'].default),
   maxHoursPerWeek: Number(SETTINGS['scheduling.max_hours_per_week'].default),
 };
+
+/** An average per day leaves out the weekly day of rest (Directive 2003/88/EC, Art. 16). */
+const WORKING_DAYS_PER_WEEK = 6;
 
 /** Which layer a limit comes from; `default` is the system setting or the built-in value. */
 type LimitSource = 'policy' | 'contract' | 'person' | 'default';
@@ -132,6 +141,7 @@ export class WorkingTimeLimitsService {
       'max_hours_week',
       'max_consecutive_days',
       'max_average_hours_week',
+      'max_average_hours_night',
     ]);
     const { limits: contractLimits, fullyCovered, contracts } = await new EmploymentContractService(
       this.pool
@@ -159,9 +169,13 @@ export class WorkingTimeLimitsService {
         policies.max_hours_week?.map((value) => policyValues.max_hours_week.safeParse(value).data?.hours)
       ),
     };
-    const averageHours = policies.max_average_hours_week?.flatMap(
+    const averageHours = (policies.max_average_hours_week ?? []).flatMap(
       (value) => policyValues.max_average_hours_week.safeParse(value).data ?? []
     );
+    const nightHours = (policies.max_average_hours_night ?? []).flatMap((value): AverageHoursLimit[] => {
+      const { data } = policyValues.max_average_hours_night.safeParse(value);
+      return data ? [{ hours: data.hours * WORKING_DAYS_PER_WEEK, weeks: data.weeks }] : [];
+    });
     const fallback: WorkingTimeLimits = {
       maxConsecutiveDays: settings['scheduling.max_consecutive_days'],
       minRestHoursBetweenShifts: settings['scheduling.min_hours_between_shifts'],
@@ -182,6 +196,7 @@ export class WorkingTimeLimitsService {
           fallback: fallback[key],
           contractCoversPeriod: covered,
         });
+      const averages = contracts.get(id)?.some((c) => c.nightWork) ? [...averageHours, ...nightHours] : averageHours;
       const dailyCaps = (contracts.get(id) ?? []).flatMap((c) => c.maxHoursPerDay ?? []);
       const own: ExplainedLimits = {
         maxConsecutiveDays: field('maxConsecutiveDays', contract?.maxConsecutiveDays, pref?.max_consecutive_days),
@@ -195,7 +210,7 @@ export class WorkingTimeLimitsService {
         minRestHoursBetweenShifts: own.minRestHoursBetweenShifts.value,
         maxHoursPerWeek: own.maxHoursPerWeek.value,
         maxHoursPerDay: dailyCaps.length > 0 ? Math.min(...dailyCaps) : undefined,
-        averageHours: averageHours?.length ? averageHours : undefined,
+        averageHours: averages.length > 0 ? averages : undefined,
       });
     }
     return { limits, explained, contracts };

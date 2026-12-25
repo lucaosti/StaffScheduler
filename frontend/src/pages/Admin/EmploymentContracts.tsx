@@ -57,6 +57,7 @@ const EmploymentContracts: React.FC = () => {
 
   const [name, setName] = useState('');
   const [limits, setLimits] = useState<Record<string, string>>({});
+  const [nightWork, setNightWork] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
 
   const contracts = useContractsQuery();
@@ -65,6 +66,7 @@ const EmploymentContracts: React.FC = () => {
   const fillForm = (contract?: EmploymentContract) => {
     setEditingId(contract?.id ?? null);
     setName(contract?.name ?? '');
+    setNightWork(contract?.nightWork ?? false);
     setLimits(Object.fromEntries(LIMITS.map(({ key }) => [key, String(contract?.[key] ?? '')])));
   };
 
@@ -73,7 +75,7 @@ const EmploymentContracts: React.FC = () => {
     // An empty field means "this contract does not constrain it", so it is
     // omitted rather than sent as 0 — which would cap someone at nothing. An
     // edit sends null, because an omitted limit keeps its stored value.
-    const body: Parameters<typeof create.mutateAsync>[0] = { name };
+    const body: Parameters<typeof create.mutateAsync>[0] = { name, nightWork };
     for (const { key } of LIMITS) {
       const raw = limits[key as string];
       if (raw) body[key] = Number(raw);
@@ -124,6 +126,16 @@ const EmploymentContracts: React.FC = () => {
               />
             </div>
           ))}
+          <div className="col-auto form-check ms-2 mb-2">
+            <input
+              id="contract-nightWork"
+              type="checkbox"
+              className="form-check-input"
+              checked={nightWork}
+              onChange={(e) => setNightWork(e.target.checked)}
+            />
+            <label className="form-check-label" htmlFor="contract-nightWork">{t('admin.employmentContracts.nightWork')}</label>
+          </div>
           <div className="col-auto">
             <button type="submit" className="btn btn-primary" disabled={create.isPending || update.isPending}>
               {editingId === null ? t('admin.employmentContracts.form.addContract') : t('common.save')}
@@ -160,7 +172,10 @@ const EmploymentContracts: React.FC = () => {
           <tbody>
             {(contracts.data ?? []).map((c) => (
               <tr key={c.id}>
-                <td>{c.name}</td>
+                <td>
+                  {c.name}
+                  {c.nightWork && <div className="small text-muted">{t('admin.employmentContracts.nightWork')}</div>}
+                </td>
                 {LIMITS.map(({ key }) => (
                   <td key={String(key)}>
                     {c[key] === null || c[key] === undefined ? (
