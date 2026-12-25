@@ -21,7 +21,8 @@
 import { ValidationError } from '../errors';
 
 /**
- * Duration of a shift in hours, overnight-aware, for a `shifts` row aliased `s`.
+ * Hours worked in a shift, overnight-aware and with its break taken out, for a
+ * `shifts` row aliased `s`. Counterpart of `shiftMinutes`.
  *
  * A shift is a DATE plus two TIME columns, so a 22:00–06:00 block has
  * `end_time < start_time`. The obvious expression —
@@ -34,13 +35,10 @@ import { ValidationError } from '../errors';
  * Computed in seconds and divided rather than with `TIMESTAMPDIFF(HOUR, ...)`,
  * because the latter TRUNCATES toward zero — a 7.5-hour shift would count as 7,
  * losing half an hour per shift across every report.
- *
- * Kept in minutes-precision terms (`TIME_TO_SEC`) so it matches what
- * `DateUtils.shiftBounds` computes on the TypeScript side.
  */
 export const SHIFT_HOURS_SQL = `(
   (TIME_TO_SEC(TIMEDIFF(s.end_time, s.start_time))
-    + IF(s.end_time <= s.start_time, 86400, 0)) / 3600
+    + IF(s.end_time <= s.start_time, 86400, 0) - s.break_minutes * 60) / 3600
 )`;
 
 /**

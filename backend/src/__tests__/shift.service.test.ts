@@ -4,6 +4,9 @@
 
 import { ShiftService } from '../services/ShiftService';
 
+// Its own test: shiftBreaks.test.ts.
+jest.mock('../services/shiftBreaks');
+
 // The refusal of an archived schedule is archivedSchedules.test.ts's subject.
 jest.mock('../services/archivedSchedules', () => ({
   ...jest.requireActual('../services/archivedSchedules'),

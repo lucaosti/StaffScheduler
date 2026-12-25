@@ -22,6 +22,7 @@
  */
 
 import type { AverageHoursLimit } from './averageHours';
+import type { ShiftTimes } from './shiftTime';
 
 export interface ScheduleAssignment {
   employeeId: string;
@@ -145,7 +146,7 @@ export interface Employee {
    * across the boundary. Counted toward those checks but never themselves
    * reassignable (they aren't part of `problem.shifts`).
    */
-  existing_assignments?: Array<{ date: string; start_time: string; end_time: string }>;
+  existing_assignments?: ShiftTimes[];
   /**
    * Category days already worked before this period, as a NORMALIZED
    * deviation from the candidates' average.
@@ -204,6 +205,7 @@ export interface Shift {
   date: string;
   start_time: string;
   end_time: string;
+  break_minutes?: number;
   min_staff: number;
   max_staff?: number;
   required_skills?: string[];

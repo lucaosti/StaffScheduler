@@ -97,6 +97,7 @@ export interface ShiftTemplate {
   departmentName?: string;
   startTime: string;
   endTime: string;
+  breakMinutes: number;
   minStaff: number;
   maxStaff: number;
   requiredSkills: NamedRequiredSkill[];

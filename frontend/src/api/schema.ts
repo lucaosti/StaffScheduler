@@ -5316,7 +5316,7 @@ export interface paths {
                         scopeType: "global" | "org_unit" | "schedule" | "shift_template";
                         scopeId?: number | null;
                         /** @enum {string} */
-                        policyKey: "min_rest_hours" | "max_hours_week" | "max_average_hours_week" | "max_consecutive_days" | "manual_assignment_locked" | "skill_required";
+                        policyKey: "min_rest_hours" | "max_hours_week" | "max_average_hours_week" | "max_consecutive_days" | "required_break" | "manual_assignment_locked" | "skill_required";
                         policyValue: {
                             [key: string]: unknown;
                         };
@@ -5645,7 +5645,7 @@ export interface paths {
                         scopeType?: "global" | "org_unit" | "schedule" | "shift_template";
                         scopeId?: number | null;
                         /** @enum {string} */
-                        policyKey?: "min_rest_hours" | "max_hours_week" | "max_average_hours_week" | "max_consecutive_days" | "manual_assignment_locked" | "skill_required";
+                        policyKey?: "min_rest_hours" | "max_hours_week" | "max_average_hours_week" | "max_consecutive_days" | "required_break" | "manual_assignment_locked" | "skill_required";
                         policyValue?: {
                             [key: string]: unknown;
                         };
@@ -8437,6 +8437,7 @@ export interface paths {
                         date: string;
                         startTime: string;
                         endTime: string;
+                        breakMinutes?: number;
                         minStaff: number;
                         maxStaff: number;
                         templateId?: number;
@@ -8609,6 +8610,7 @@ export interface paths {
                         departmentId: number;
                         startTime: string;
                         endTime: string;
+                        breakMinutes?: number;
                         minStaff: number;
                         maxStaff: number;
                         requiredSkills?: {
@@ -8686,6 +8688,7 @@ export interface paths {
                         description?: string;
                         startTime?: string;
                         endTime?: string;
+                        breakMinutes?: number;
                         minStaff?: number;
                         maxStaff?: number;
                         requiredSkills?: {
@@ -8885,6 +8888,7 @@ export interface paths {
                         date?: string;
                         startTime?: string;
                         endTime?: string;
+                        breakMinutes?: number;
                         minStaff?: number;
                         maxStaff?: number;
                         /** @enum {string} */
@@ -14610,6 +14614,7 @@ export interface components {
             date: string;
             startTime: string;
             endTime: string;
+            breakMinutes: number;
             minStaff: number;
             maxStaff: number;
             assignedStaff: number;
@@ -14849,6 +14854,7 @@ export interface components {
                 date: string;
                 startTime: string;
                 endTime: string;
+                breakMinutes: number;
                 minStaff: number;
                 maxStaff: number;
                 assignedStaff: number;

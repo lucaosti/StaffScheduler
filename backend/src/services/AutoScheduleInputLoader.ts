@@ -24,6 +24,7 @@ import type { SqlParam } from '../types';
 import { ACTIVE_ASSIGNMENT, inClause, liveShift, UNAVAILABLE_FOR_SHIFT_SQL, UNPUBLISHED_SQL } from '../utils/sql';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
 import { averageReachDays } from '../optimization/averageHours';
+import type { ShiftTimes } from '../optimization/shiftTime';
 import { EmployeeLoanService } from './EmployeeLoanService';
 import { daysByUser, readLeaveDays } from './leaveDays';
 import { WorkingTimeLimitsService } from './WorkingTimeLimitsService';
@@ -245,7 +246,7 @@ export class AutoScheduleInputLoader {
     const schedule = schedRows[0] as ScheduleRow;
 
     const shiftRows = await this.rows(
-      `SELECT s.id, s.date, s.start_time, s.end_time, s.min_staff, s.max_staff,
+      `SELECT s.id, s.date, s.start_time, s.end_time, s.break_minutes, s.min_staff, s.max_staff,
               s.department_id,
               GROUP_CONCAT(DISTINCT sk.name) AS skill_names,
               -- name:level pairs, so the required proficiency travels with the
@@ -500,7 +501,7 @@ export class AutoScheduleInputLoader {
         : new Map<number, string[]>();
     const externalRows = await this.rowsForCandidates(
       employeeIds,
-      (ids) => `SELECT sa.user_id, s.date, s.start_time, s.end_time
+      (ids) => `SELECT sa.user_id, s.date, s.start_time, s.end_time, s.break_minutes
              FROM shift_assignments sa
              JOIN shifts s ON s.id = sa.shift_id
              JOIN schedules sc ON sc.id = s.schedule_id
@@ -570,8 +571,8 @@ const shiftsByUser = (rows: RowDataPacket[]): Map<number, string[]> => {
 /** Cross-schedule assignments grouped by the employee holding them. */
 const groupAssignmentsByUser = (
   rows: RowDataPacket[]
-): Map<number, Array<{ date: string; start_time: string; end_time: string }>> => {
-  const byUser = new Map<number, Array<{ date: string; start_time: string; end_time: string }>>();
+): Map<number, ShiftTimes[]> => {
+  const byUser = new Map<number, ShiftTimes[]>();
   for (const row of rows) {
     const userId = row.user_id as number;
     const list = byUser.get(userId) ?? [];
@@ -579,6 +580,7 @@ const groupAssignmentsByUser = (
       date: row.date as string,
       start_time: row.start_time as string,
       end_time: row.end_time as string,
+      break_minutes: row.break_minutes as number,
     });
     byUser.set(userId, list);
   }

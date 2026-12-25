@@ -42,6 +42,7 @@ const ShiftTemplates: React.FC = () => {
   const [departmentId, setDepartmentId] = useState('');
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('17:00');
+  const [breakMinutes, setBreakMinutes] = useState('0');
   const [minStaff, setMinStaff] = useState('1');
   const [maxStaff, setMaxStaff] = useState('1');
   const [requiredSkills, setRequiredSkills] = useState<NamedRequiredSkill[]>([]);
@@ -59,6 +60,7 @@ const ShiftTemplates: React.FC = () => {
     setDepartmentId(String(template.departmentId));
     setStartTime(template.startTime.slice(0, 5));
     setEndTime(template.endTime.slice(0, 5));
+    setBreakMinutes(String(template.breakMinutes));
     setMinStaff(String(template.minStaff));
     setMaxStaff(String(template.maxStaff));
     setRequiredSkills(template.requiredSkills);
@@ -72,7 +74,15 @@ const ShiftTemplates: React.FC = () => {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const body = { name, startTime, endTime, minStaff: Number(minStaff), maxStaff: Number(maxStaff), requiredSkills };
+    const body = {
+      name,
+      startTime,
+      endTime,
+      breakMinutes: Number(breakMinutes),
+      minStaff: Number(minStaff),
+      maxStaff: Number(maxStaff),
+      requiredSkills,
+    };
     const saved = await act(
       editingId === null
         ? create.mutateAsync({ ...body, departmentId: Number(departmentId) })
@@ -146,6 +156,18 @@ const ShiftTemplates: React.FC = () => {
             />
           </div>
           <div className="col-auto">
+            <label className="form-label" htmlFor="template-break">{t('shifts.form.breakMinutes')}</label>
+            <input
+              id="template-break"
+              type="number"
+              min={0}
+              max={1439}
+              className="form-control"
+              value={breakMinutes}
+              onChange={(e) => setBreakMinutes(e.target.value)}
+            />
+          </div>
+          <div className="col-auto">
             <label className="form-label" htmlFor="template-min">{t('shiftTemplates.form.minStaff')}</label>
             <input
               id="template-min"
@@ -210,6 +232,9 @@ const ShiftTemplates: React.FC = () => {
                 <td>{t2.departmentName ?? t2.departmentId}</td>
                 <td>
                   {t('common.timeRange', { start: shiftTime(t2.startTime), end: shiftTime(t2.endTime) })}
+                  {t2.breakMinutes > 0 && (
+                    <div className="small text-muted">{t('shifts.breakLength', { minutes: t2.breakMinutes })}</div>
+                  )}
                 </td>
                 <td>
                   {t('shiftTemplates.staffingRange', { min: t2.minStaff, max: t2.maxStaff })}

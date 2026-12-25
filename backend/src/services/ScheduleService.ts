@@ -29,13 +29,14 @@ import {
   CreateScheduleRequest,
   UpdateScheduleRequest, SqlParam } from '../types';
 import { logger } from '../config/logger';
-import { DAY_MS, dateToMs } from '../optimization/shiftTime';
+import { DAY_MS, dateToMs, type ShiftClock } from '../optimization/shiftTime';
 import { AuditLogService } from './AuditLogService';
 import { unitCondition, visibleSchedule } from './access/AccessPolicy';
 import { assertNoRecords } from './assignmentRecords';
 import { ScheduleOptimizationOrchestrator } from './ScheduleOptimizationOrchestrator';
 import { NotificationService } from './NotificationService';
 import { lockOpenShifts } from './archivedSchedules';
+import { assertBreaks } from './shiftBreaks';
 import { WebhookService } from './WebhookService';
 
 export class ScheduleService {
@@ -306,13 +307,18 @@ export class ScheduleService {
 
       // Build old->new shift ID map and insert all shifts.
       const oldToNewShiftId = new Map<number, number>();
-      for (const shift of shifts) {
-        const shiftDate = new Date(dateToMs(shift.date) + dayOffset * DAY_MS).toISOString().slice(0, 10);
-        if (shiftDate < copy.startDate || shiftDate > copy.endDate) continue;
+      const kept = shifts
+        .map((shift) => ({
+          shift,
+          shiftDate: new Date(dateToMs(shift.date) + dayOffset * DAY_MS).toISOString().slice(0, 10),
+        }))
+        .filter(({ shiftDate }) => shiftDate >= copy.startDate && shiftDate <= copy.endDate);
+      await assertBreaks(connection, kept.map(({ shift }) => shift as unknown as ShiftClock));
+      for (const { shift, shiftDate } of kept) {
         const [shiftResult] = await connection.execute<ResultSetHeader>(
-          `INSERT INTO shifts (schedule_id, department_id, template_id, date, start_time, end_time, min_staff, max_staff, notes, status)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
-          [newScheduleId, shift.department_id, shift.template_id, shiftDate, shift.start_time, shift.end_time, shift.min_staff, shift.max_staff, shift.notes]
+          `INSERT INTO shifts (schedule_id, department_id, template_id, date, start_time, end_time, break_minutes, min_staff, max_staff, notes, status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
+          [newScheduleId, shift.department_id, shift.template_id, shiftDate, shift.start_time, shift.end_time, shift.break_minutes, shift.min_staff, shift.max_staff, shift.notes]
         );
         oldToNewShiftId.set(shift.id as number, shiftResult.insertId);
       }

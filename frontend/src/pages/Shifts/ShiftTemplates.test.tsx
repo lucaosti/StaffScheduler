@@ -54,6 +54,7 @@ const template = (over: Record<string, unknown> = {}) => ({
   departmentName: 'Ward A',
   startTime: '07:00:00',
   endTime: '15:00:00',
+  breakMinutes: 30,
   minStaff: 2,
   maxStaff: 4,
   requiredSkills: [{ skillId: 2, skillName: 'Triage' }],
@@ -73,7 +74,7 @@ describe('ShiftTemplates', () => {
   it('lists a template with its hours and staffing', async () => {
     render(<ShiftTemplates />);
     expect(await screen.findByRole('cell', { name: 'Early' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: '07:00–15:00' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '07:00–15:00 30 min unpaid break' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: '2–4' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'Triage' })).toBeInTheDocument();
   });
@@ -127,7 +128,7 @@ describe('ShiftTemplates', () => {
 
     await waitFor(() =>
       expect(updateShiftTemplate).toHaveBeenCalledWith(1, {
-        name: 'Dawn', startTime: '07:00', endTime: '15:00', minStaff: 2, maxStaff: 4,
+        name: 'Dawn', startTime: '07:00', endTime: '15:00', breakMinutes: 30, minStaff: 2, maxStaff: 4,
         requiredSkills: [{ skillId: 2, skillName: 'Triage' }],
       })
     );

@@ -177,6 +177,7 @@ const Shifts: React.FC = () => {
       date,
       startTime,
       endTime,
+      breakMinutes: Number(formData.get('breakMinutes')),
       minStaff: Number(minStaffRaw),
       maxStaff: maxStaffRaw ? Number(maxStaffRaw) : Number(minStaffRaw),
       requiredSkills,

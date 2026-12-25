@@ -80,6 +80,10 @@ describe('formatShiftDuration', () => {
     expect(formatShiftDuration(start, end)).toBe(expected);
   });
 
+  it('leaves the unpaid break out', () => {
+    expect(formatShiftDuration('09:00', '18:00', 60)).toBe('8h');
+  });
+
   it('treats equal start and end as a full day, the way an overnight wrap does', () => {
     expect(formatShiftDuration('08:00:00', '08:00:00')).toBe('24h');
   });

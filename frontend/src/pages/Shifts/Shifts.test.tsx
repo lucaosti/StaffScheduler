@@ -339,6 +339,7 @@ describe('<Shifts />', () => {
       date: '2026-04-02',
       startTime: '22:00',
       endTime: '06:00',
+      breakMinutes: 0,
       minStaff: 2,
       maxStaff: 3,
       notes: null,
@@ -371,7 +372,7 @@ describe('<Shifts />', () => {
   });
 
   it('fills a new shift from a template of its department, and every value can still be changed (#754)', async () => {
-    const template = { startTime: '07:00:00', endTime: '15:00:00', minStaff: 2, maxStaff: 4, requiredSkills: [{ skillId: 1, skillName: 'ICU', minProficiency: 2 }] };
+    const template = { startTime: '07:00:00', endTime: '15:00:00', breakMinutes: 30, minStaff: 2, maxStaff: 4, requiredSkills: [{ skillId: 1, skillName: 'ICU', minProficiency: 2 }] };
     mockGetShiftTemplates.mockResolvedValue(
       ok([{ ...template, id: 3, name: 'Morning', departmentId: 10 }, { ...template, id: 4, name: 'Elsewhere', departmentId: 20 }])
     );
@@ -401,6 +402,7 @@ describe('<Shifts />', () => {
       date: '2026-04-03',
       startTime: '07:00',
       endTime: '15:00',
+      breakMinutes: 30,
       minStaff: 2,
       maxStaff: 3,
       requiredSkills: [{ skillId: 1, minProficiency: 2 }],

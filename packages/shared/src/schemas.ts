@@ -61,6 +61,9 @@ const idList = z.array(id).overwrite((ids) => [...new Set(ids)]);
 /** A number of people or hours (INT). */
 const count = z.number().int().nonnegative().max(INT_MAX);
 
+/** Less than a day, like the shift it is in. */
+const breakMinutes = z.number().int().nonnegative().max(1439);
+
 const hoursPerWeek = z.number().int().nonnegative().max(168);
 
 /** An hourly rate or a cost target (DECIMAL(10, 2)). */
@@ -275,6 +278,8 @@ export const createShiftBody = z.object({
   date: dateString,
   startTime: timeString,
   endTime: timeString,
+  /** Unpaid, and taken out of the hours of the shift. */
+  breakMinutes: breakMinutes.optional(),
   minStaff: count,
   maxStaff: count.min(1),
   templateId: id.optional(),
@@ -867,6 +872,7 @@ export const createShiftTemplateBody = z.object({
   departmentId: id,
   startTime: timeString,
   endTime: timeString,
+  breakMinutes: breakMinutes.optional(),
   minStaff: count,
   maxStaff: count.min(1),
   requiredSkills,
@@ -877,6 +883,7 @@ export const updateShiftTemplateBody = z.object({
   description: note.optional(),
   startTime: timeString.optional(),
   endTime: timeString.optional(),
+  breakMinutes: breakMinutes.optional(),
   minStaff: count.optional(),
   maxStaff: count.min(1).optional(),
   requiredSkills,
@@ -1049,6 +1056,7 @@ export const updateShiftBody = z.object({
   date: dateString.optional(),
   startTime: timeString.optional(),
   endTime: timeString.optional(),
+  breakMinutes: breakMinutes.optional(),
   minStaff: count.optional(),
   maxStaff: count.min(1).optional(),
   status: z.enum(['open', 'assigned', 'confirmed', 'cancelled']).optional(),
@@ -1128,6 +1136,8 @@ export const policyValues = {
   /** The average holds in any run of this many weeks. */
   max_average_hours_week: policyHours.extend({ weeks: z.number().int().positive().max(52) }),
   max_consecutive_days: z.object({ days: z.number().int().positive().max(31) }),
+  /** A shift longer than `hours` has a break of at least `minutes`. */
+  required_break: z.object({ hours: z.number().positive().max(24), minutes: breakMinutes.positive() }),
   manual_assignment_locked: z.object({}),
   skill_required: z.object({ skillIds: idList.min(1) }),
 };
@@ -1141,6 +1151,7 @@ const WORKING_TIME_POLICY_KEYS: PolicyKey[] = [
   'max_hours_week',
   'max_average_hours_week',
   'max_consecutive_days',
+  'required_break',
 ];
 /** Checked when a person is put on a shift: the only policies that can have an exception. */
 export const ASSIGNMENT_POLICY_KEYS: PolicyKey[] = ['manual_assignment_locked', 'skill_required'];

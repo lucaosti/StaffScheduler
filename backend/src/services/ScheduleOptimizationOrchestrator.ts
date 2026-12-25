@@ -122,7 +122,7 @@ export class ScheduleOptimizationOrchestrator {
   async getScheduleShifts(scheduleId: number): Promise<ScheduleShift[]> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT
-        s.id, s.schedule_id, s.date, s.start_time, s.end_time, s.min_staff, s.max_staff, s.status,
+        s.id, s.schedule_id, s.date, s.start_time, s.end_time, s.break_minutes, s.min_staff, s.max_staff, s.status,
         s.department_id, d.name as department_name,
         sa.id as assignment_id, sa.user_id, sa.status as assignment_status,
         u.first_name, u.last_name
@@ -142,6 +142,7 @@ export class ScheduleOptimizationOrchestrator {
         date: row.date,
         startTime: row.start_time,
         endTime: row.end_time,
+        breakMinutes: row.break_minutes,
         minStaff: row.min_staff,
         maxStaff: row.max_staff,
         assignedStaff: 0,

@@ -8,7 +8,7 @@ import { ValidationError } from '../errors';
 
 jest.mock('../services/PolicyService');
 
-export {};
+const RULE_COUNT = COMPLIANCE_PRESETS.eu_basic_limits.rules.length;
 
 describe('CompliancePresetService.list', () => {
   it('returns the known presets, without touching the database', () => {
@@ -34,11 +34,11 @@ describe('CompliancePresetService.apply', () => {
     const service = new CompliancePresetService({} as never);
     const applied = await service.apply('eu_basic_limits', 7);
 
-    expect(applied).toHaveLength(3);
-    expect(PolicyService.prototype.create).toHaveBeenCalledTimes(3);
+    expect(applied).toHaveLength(RULE_COUNT);
+    expect(PolicyService.prototype.create).toHaveBeenCalledTimes(RULE_COUNT);
     expect(PolicyService.prototype.update).not.toHaveBeenCalled();
     const keys = (PolicyService.prototype.create as jest.Mock).mock.calls.map((c) => c[0].policyKey);
-    expect(keys.sort()).toEqual(['max_average_hours_week', 'max_consecutive_days', 'min_rest_hours']);
+    expect(keys.sort()).toEqual(['max_average_hours_week', 'max_consecutive_days', 'min_rest_hours', 'required_break']);
     for (const call of (PolicyService.prototype.create as jest.Mock).mock.calls) {
       expect(call[0].imposedByUserId).toBe(7);
       expect(call[0].scopeType).toBe('global');
@@ -63,8 +63,8 @@ describe('CompliancePresetService.apply', () => {
       3,
       expect.objectContaining({ policyValue: { hours: 48, weeks: 17 }, isActive: true })
     );
-    // The other two rules had no existing global row and go through create.
-    expect(PolicyService.prototype.create).toHaveBeenCalledTimes(2);
+    // The other rules had no existing global row and go through create.
+    expect(PolicyService.prototype.create).toHaveBeenCalledTimes(RULE_COUNT - 1);
   });
 
   it('leaves an org_unit-scoped policy under the same key untouched', async () => {
@@ -82,6 +82,6 @@ describe('CompliancePresetService.apply', () => {
     await service.apply('eu_basic_limits', 7);
 
     expect(PolicyService.prototype.update).not.toHaveBeenCalled();
-    expect(PolicyService.prototype.create).toHaveBeenCalledTimes(3);
+    expect(PolicyService.prototype.create).toHaveBeenCalledTimes(RULE_COUNT);
   });
 });

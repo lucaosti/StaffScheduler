@@ -126,6 +126,8 @@ export const shiftSchema = z.object({
   startTime: z.string(),
   /** `HH:MM` (24h). */
   endTime: z.string(),
+  /** Unpaid minutes inside the shift, not counted in its hours. */
+  breakMinutes: z.number().int(),
   minStaff: z.number().int(),
   maxStaff: z.number().int(),
   assignedStaff: z.number().int(),

@@ -167,6 +167,7 @@ export function findConstraintViolations(
       date: e.date,
       start_time: e.start_time,
       end_time: e.end_time,
+      break_minutes: e.break_minutes,
     }));
     const worked = [...decisionShifts, ...externalShifts];
 

@@ -23,7 +23,7 @@
 import type { ShiftPreference, TimeOfDay } from '../schemas';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
 import { countedMinutes } from '../optimization/averageHours';
-import { DAY_MS, dateToMs } from '../optimization/shiftTime';
+import { DAY_MS, dateToMs, type ShiftTimes } from '../optimization/shiftTime';
 import type { OptimizationProblem, Preference, Shift } from '../optimization/types';
 import type { DatedLimits } from './EmploymentContractService';
 import type { WorkingTimeLimits } from './WorkingTimeLimitsService';
@@ -43,6 +43,7 @@ export interface ShiftInputRow {
   date: string;
   start_time: string;
   end_time: string;
+  break_minutes?: number;
   min_staff: number;
   max_staff: number;
   skill_names?: string | null;
@@ -145,7 +146,7 @@ export interface ScheduleInputs {
   /** Work on other schedules, as far as the longest rule reaches. */
   externalAssignmentsByUser: Map<
     number,
-    Array<{ date: string; start_time: string; end_time: string }>
+    ShiftTimes[]
   >;
   carried: Map<number, CategoryLoad>;
   rotationHistory: Map<number, CategoryLoad>;
@@ -296,6 +297,7 @@ export const buildOptimizationProblem = (inputs: ScheduleInputs): OptimizationPr
       date: s.date,
       start_time: s.start_time,
       end_time: s.end_time,
+      break_minutes: s.break_minutes,
       min_staff: Math.max(0, s.min_staff - taken),
       max_staff: Math.max(0, s.max_staff - taken),
       required_skills: namesOf(s.skill_names),
@@ -306,13 +308,13 @@ export const buildOptimizationProblem = (inputs: ScheduleInputs): OptimizationPr
   });
 
   const shiftsById = new Map(shifts.map((s) => [s.id, s]));
-  const fixedWork = new Map<string, Array<{ date: string; start_time: string; end_time: string }>>();
+  const fixedWork = new Map<string, ShiftTimes[]>();
   for (const h of fixed) {
     const s = shiftsById.get(h.shift_id);
     if (!s) continue;
     fixedWork.set(h.employee_id, [
       ...(fixedWork.get(h.employee_id) ?? []),
-      { date: s.date, start_time: s.start_time, end_time: s.end_time },
+      { date: s.date, start_time: s.start_time, end_time: s.end_time, break_minutes: s.break_minutes },
     ]);
   }
 

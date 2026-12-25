@@ -177,7 +177,10 @@ const ShiftTable: React.FC<Props> = ({
                   <div className="col-6">
                     <strong>{t('shifts.table.duration')}</strong>
                     <br />
-                    <span className="text-muted">{formatShiftDuration(shift.startTime, shift.endTime)}</span>
+                    <span className="text-muted">{formatShiftDuration(shift.startTime, shift.endTime, shift.breakMinutes)}</span>
+                    {shift.breakMinutes > 0 && (
+                      <div className="small text-muted">{t('shifts.breakLength', { minutes: shift.breakMinutes })}</div>
+                    )}
                   </div>
                   <div className="col-6">
                     <strong>{t('shifts.table.requiredStaff')}</strong>

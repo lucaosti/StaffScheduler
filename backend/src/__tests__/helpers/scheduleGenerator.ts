@@ -97,6 +97,7 @@ const TEN_MINUTE_DURATIONS = [160, 160, 160, 250, 470, 490];
  * it rather than on what each property is about.
  */
 const WEEKLY_CAPS = [12, 16, 20, 24, 37.5, 40];
+const BREAKS = [15, 30, 60] as const;
 const AVERAGE_CAPS = [8, 12, 20, 30] as const;
 const DAILY_CAPS = [6, 8, 8.5, 10, 12];
 // 0 lets several shifts share a day, which is what makes a daily cap bind.
@@ -141,6 +142,7 @@ export const generateInstance = (seed: number): OptimizationProblem => {
   const shifts: Shift[] = Array.from({ length: rng.int(1, 8) }, (_, i) => {
     const min = rng.int(1, 2);
     const shift: Shift = { id: `s${i + 1}`, date: rng.pick(days), ...randomTimes(rng), min_staff: min };
+    if (rng.chance(0.3)) shift.break_minutes = rng.pick(BREAKS);
     if (rng.chance(0.8)) shift.max_staff = min + rng.int(0, 1);
     if (rng.chance(0.3)) {
       const skill = rng.pick(SKILLS);

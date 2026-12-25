@@ -521,6 +521,11 @@
           "endTime": {
             "type": "string"
           },
+          "breakMinutes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "minStaff": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -567,6 +572,7 @@
           "date",
           "startTime",
           "endTime",
+          "breakMinutes",
           "minStaff",
           "maxStaff",
           "assignedStaff",
@@ -1696,6 +1702,11 @@
                 "endTime": {
                   "type": "string"
                 },
+                "breakMinutes": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
                 "minStaff": {
                   "type": "integer",
                   "minimum": -9007199254740991,
@@ -1789,6 +1800,7 @@
                 "date",
                 "startTime",
                 "endTime",
+                "breakMinutes",
                 "minStaff",
                 "maxStaff",
                 "assignedStaff",
@@ -8020,6 +8032,7 @@
                       "max_hours_week",
                       "max_average_hours_week",
                       "max_consecutive_days",
+                      "required_break",
                       "manual_assignment_locked",
                       "skill_required"
                     ]
@@ -8444,6 +8457,7 @@
                       "max_hours_week",
                       "max_average_hours_week",
                       "max_consecutive_days",
+                      "required_break",
                       "manual_assignment_locked",
                       "skill_required"
                     ]
@@ -11749,6 +11763,11 @@
                     "type": "string",
                     "pattern": "^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$"
                   },
+                  "breakMinutes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1439
+                  },
                   "minStaff": {
                     "type": "integer",
                     "minimum": 0,
@@ -11979,6 +11998,11 @@
                     "type": "string",
                     "pattern": "^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$"
                   },
+                  "breakMinutes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1439
+                  },
                   "minStaff": {
                     "type": "integer",
                     "minimum": 0,
@@ -12126,6 +12150,11 @@
                   "endTime": {
                     "type": "string",
                     "pattern": "^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$"
+                  },
+                  "breakMinutes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1439
                   },
                   "minStaff": {
                     "type": "integer",
@@ -12370,6 +12399,11 @@
                   "endTime": {
                     "type": "string",
                     "pattern": "^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$"
+                  },
+                  "breakMinutes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1439
                   },
                   "minStaff": {
                     "type": "integer",
