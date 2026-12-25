@@ -218,7 +218,7 @@ describe('GET /api/dashboard/attention-items', () => {
     expect(res.status).toBe(200);
     const shiftSql = execute.mock.calls
       .map((c) => String(c[0]))
-      .find((sql) => sql.includes('HAVING assigned_staff < s.min_staff'));
+      .find((sql) => sql.includes('AS assigned_staff'));
     expect(shiftSql).toContain('AND 1 = 0');
   });
 
@@ -232,7 +232,7 @@ describe('GET /api/dashboard/attention-items', () => {
 
     await request(mountApp()).get('/api/dashboard/attention-items');
 
-    const shiftQuery = execute.mock.calls.find((c) => String(c[0]).includes('HAVING assigned_staff < s.min_staff'));
+    const shiftQuery = execute.mock.calls.find((c) => String(c[0]).includes('AS assigned_staff'));
     expect(shiftQuery?.[0]).toContain('d.org_unit_id IN (?, ?)');
     expect(shiftQuery?.[1]).toEqual([4, 7]);
   });

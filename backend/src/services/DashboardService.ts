@@ -17,7 +17,7 @@
  */
 
 import { Pool, RowDataPacket } from 'mysql2/promise';
-import { ACTIVE_ASSIGNMENT, ASSIGNED_STAFF_SQL, liveShift, SHIFT_HOURS_SQL, WORKED_ASSIGNMENT } from '../utils/sql';
+import { ASSIGNED_STAFF_SQL, liveShift, SHIFT_HOURS_SQL, SHORT_OF_PEOPLE_SQL, WORKED_ASSIGNMENT } from '../utils/sql';
 import { PendingApprovalService } from './PendingApprovalService';
 import { memberCondition, unitCondition, visibleSchedule } from './access/AccessPolicy';
 
@@ -153,7 +153,7 @@ export class DashboardService {
           JOIN shifts s ON sa.shift_id = s.id
           JOIN users u ON sa.user_id = u.id
           WHERE ${MONTH_WINDOW}
-            AND ${visibleSchedule(draftUnitIds)}
+            AND ${shown}
             AND ${WORKED_ASSIGNMENT}
           GROUP BY s.department_id
         ) worked ON worked.department_id = d.id
@@ -195,7 +195,7 @@ export class DashboardService {
       this.one<{ count: number }>(todayShiftsQuery, params),
       this.one<{ total_hours: number }>(monthlyHoursQuery, params),
       canSeeCost
-        ? this.rows<{ id: number; name: string; cost: string; target: string | null }>(costByDepartmentQuery, params)
+        ? this.rows<{ id: number; name: string; cost: string; target: string | null }>(costByDepartmentQuery, [...params, ...params])
         : null,
       this.one<{ total_shifts: number; covered_shifts: number }>(coverageQuery, params),
     ]);
@@ -251,17 +251,14 @@ export class DashboardService {
     }>(
       `SELECT s.id, s.date, s.start_time, s.end_time, s.min_staff,
               d.name AS department_name,
-              COUNT(DISTINCT sa.id) AS assigned_staff
+              ${ASSIGNED_STAFF_SQL} AS assigned_staff
          FROM shifts s
          JOIN departments d ON d.id = s.department_id
-         LEFT JOIN shift_assignments sa
-           ON sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT}
         WHERE s.date >= CURDATE()
           AND s.date <= DATE_ADD(CURDATE(), INTERVAL ${ATTENTION_WINDOW_DAYS} DAY)
           AND ${liveShift()}
+          AND ${SHORT_OF_PEOPLE_SQL}
           AND ${visibleSchedule(draftUnitIds)}${units ? ` AND ${units.sql}` : ''}
-        GROUP BY s.id, s.date, s.start_time, s.end_time, s.min_staff, d.name
-       HAVING assigned_staff < s.min_staff
         ORDER BY s.date ASC, s.start_time ASC
         LIMIT ${MAX_ATTENTION_ITEMS + 1}`,
       units?.params ?? []
