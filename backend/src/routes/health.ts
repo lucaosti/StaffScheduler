@@ -28,7 +28,7 @@ const router = Router();
  * Performs a real database connectivity check before responding.
  * Responds with HTTP 503 if the database is unreachable.
  *
- * @route GET /api/health
+ * @route GET /health
  * @returns {Object} System health status and metrics
  */
 router.get('/', async (_req: Request, res: Response) => {
@@ -83,7 +83,7 @@ router.get('/', async (_req: Request, res: Response) => {
  * Verifies that the service and its dependencies are ready to accept traffic.
  * Used by Kubernetes readiness probes and load balancers.
  *
- * @route GET /api/health/ready
+ * @route GET /health/ready
  * @returns {Object} Readiness status
  */
 router.get('/ready', async (_req: Request, res: Response) => {

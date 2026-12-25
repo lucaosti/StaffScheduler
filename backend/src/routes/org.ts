@@ -1,25 +1,25 @@
 /**
  * Org tree, memberships, and employee loans.
  *
- * - GET    /api/org/units                    list flat
- * - GET    /api/org/units/tree               nested tree (forest)
- * - GET    /api/org/units/:id                read one
- * - POST   /api/org/units                    create (admin)
- * - PUT    /api/org/units/:id                update (admin)
- * - DELETE /api/org/units/:id                delete (admin)
- * - GET    /api/org/history{/:userId}        as-of-a-past-date roles/membership/headship
- * - GET    /api/org/units/:id/members        list members
- * - POST   /api/org/units/:id/members        add member (admin/manager)
- * - PATCH  /api/org/units/:id/members/:userId/primary  set primary (admin/manager)
- * - DELETE /api/org/units/:id/members/:userId          remove (admin/manager)
- * - GET    /api/org/units/:id/holidays       public holidays, those of the units above included
- * - POST   /api/org/units/:id/holidays       add one (admin)
- * - DELETE /api/org/holidays/:id             remove one (admin)
- * - GET    /api/org/loans                    list loans
- * - POST   /api/org/loans                    create loan request (manager)
- * - POST   /api/org/loans/:id/approve        approve (approver)
- * - POST   /api/org/loans/:id/reject         reject (approver)
- * - POST   /api/org/loans/:id/cancel         cancel (requester) or end an approved one (receiving unit too)
+ * - GET    /org/units                    list flat
+ * - GET    /org/units/tree               nested tree (forest)
+ * - GET    /org/units/:id                read one
+ * - POST   /org/units                    create (admin)
+ * - PUT    /org/units/:id                update (admin)
+ * - DELETE /org/units/:id                delete (admin)
+ * - GET    /org/history{/:userId}        as-of-a-past-date roles/membership/headship
+ * - GET    /org/units/:id/members        list members
+ * - POST   /org/units/:id/members        add member (admin/manager)
+ * - PATCH  /org/units/:id/members/:userId/primary  set primary (admin/manager)
+ * - DELETE /org/units/:id/members/:userId          remove (admin/manager)
+ * - GET    /org/units/:id/holidays       public holidays, those of the units above included
+ * - POST   /org/units/:id/holidays       add one (admin)
+ * - DELETE /org/holidays/:id             remove one (admin)
+ * - GET    /org/loans                    list loans
+ * - POST   /org/loans                    create loan request (manager)
+ * - POST   /org/loans/:id/approve        approve (approver)
+ * - POST   /org/loans/:id/reject         reject (approver)
+ * - POST   /org/loans/:id/cancel         cancel (requester) or end an approved one (receiving unit too)
  *
  * MEMBERSHIP AND LOAN WRITES ARE SCOPED (#813). Membership is what org-unit
  * scope is computed from, so an unscoped membership write was a way around

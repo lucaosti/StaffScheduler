@@ -5,7 +5,7 @@
  * of what "labor-law compliance rule sets" sounds like: not a per-jurisdiction
  * implementation baked into `ComplianceEngine`, but a generic, configurable
  * rule engine an organization edits through the existing `policies` CRUD
- * (`POST/PUT/DELETE /api/policies`) — which already existed and already had
+ * (`POST/PUT/DELETE /policies`) — which already existed and already had
  * an owner, an exception-request flow, and JSON-valued rules per key. What
  * was missing was two things: nothing had ever wired `ComplianceEngine` to
  * actually READ a `policies` row (`WorkingTimeLimitsService` does now), and

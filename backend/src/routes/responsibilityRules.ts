@@ -4,13 +4,13 @@
  * Manages the multidimensional responsibility matrix that maps
  * (subject group × permission code) → responsible org unit.
  *
- * GET    /api/responsibility-rules           list (responsibility.read)
- * POST   /api/responsibility-rules           create (responsibility.manage)
- * GET    /api/responsibility-rules/options   what a rule can name (responsibility.read)
- * GET    /api/responsibility-rules/resolve   resolve responsible users (responsibility.read)
- * GET    /api/responsibility-rules/:id       get one (responsibility.read)
- * PUT    /api/responsibility-rules/:id       update (responsibility.manage)
- * DELETE /api/responsibility-rules/:id       delete (responsibility.manage)
+ * GET    /responsibility-rules           list (responsibility.read)
+ * POST   /responsibility-rules           create (responsibility.manage)
+ * GET    /responsibility-rules/options   what a rule can name (responsibility.read)
+ * GET    /responsibility-rules/resolve   resolve responsible users (responsibility.read)
+ * GET    /responsibility-rules/:id       get one (responsibility.read)
+ * PUT    /responsibility-rules/:id       update (responsibility.manage)
+ * DELETE /responsibility-rules/:id       delete (responsibility.manage)
  *
  * @author Luca Ostinelli
  */

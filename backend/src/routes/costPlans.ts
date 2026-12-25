@@ -1,5 +1,5 @@
 /**
- * Cost plan routes — `/api/cost-plans`.
+ * Cost plan routes — `/cost-plans`.
  *
  * A cost plan is the fixed labor-cost target an administrator sets for one
  * department over one period; `/dashboard/stats` compares the share of the

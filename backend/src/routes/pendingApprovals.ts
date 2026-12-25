@@ -6,14 +6,14 @@
  * structure-delegation actions a unit head can take on a decision assigned
  * to their org unit as a whole, and the chain-of-command view.
  *
- * GET  /api/pending-approvals                       — list approvals assigned to caller
- * GET  /api/pending-approvals/count                 — badge count (status=pending)
- * POST /api/pending-approvals/:id/approve
- * POST /api/pending-approvals/:id/reject
- * POST /api/pending-approvals/:id/keep               — structure head keeps it
- * POST /api/pending-approvals/:id/delegate           — structure head delegates to one person
- * POST /api/pending-approvals/:id/open-to-structure  — structure head opens it to the whole team
- * GET  /api/pending-approvals/:id/chain              — chain of command for this decision
+ * GET  /pending-approvals                       — list approvals assigned to caller
+ * GET  /pending-approvals/count                 — badge count (status=pending)
+ * POST /pending-approvals/:id/approve
+ * POST /pending-approvals/:id/reject
+ * POST /pending-approvals/:id/keep               — structure head keeps it
+ * POST /pending-approvals/:id/delegate           — structure head delegates to one person
+ * POST /pending-approvals/:id/open-to-structure  — structure head opens it to the whole team
+ * GET  /pending-approvals/:id/chain              — chain of command for this decision
  *
  * @author Luca Ostinelli
  */

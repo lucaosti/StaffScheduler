@@ -1,20 +1,20 @@
 /**
  * Attendance routes — clock-in/clock-out punches.
  *
- * - POST   /api/attendance/clock-in            clock in (authenticated, self)
- * - POST   /api/attendance/:id/clock-out       clock out own open record
- * - GET    /api/attendance                     list (own for employees, all for approvers)
- * - POST   /api/attendance                     add a record for a person, requires attendance.approve
- * - GET    /api/attendance/:id                 read one (own or approver)
- * - POST   /api/attendance/:id/approve         requires attendance.approve
- * - POST   /api/attendance/:id/reject          requires attendance.approve
- * - POST   /api/attendance/:id/correct         requires attendance.approve
- * - GET    /api/attendance/cost-estimate       planned vs. actual cost (budgets module)
- * - GET    /api/attendance/timesheet           hours per person of a unit, requires attendance.read
- * - GET    /api/attendance/periods             closed periods, requires attendance.read
- * - POST   /api/attendance/periods             close a period, requires attendance.approve
- * - DELETE /api/attendance/periods/:id         reopen a period, requires attendance.approve
- * - GET    /api/attendance/periods/:id/export  its hours as a file, requires attendance.read
+ * - POST   /attendance/clock-in            clock in (authenticated, self)
+ * - POST   /attendance/:id/clock-out       clock out own open record
+ * - GET    /attendance                     list (own for employees, all for approvers)
+ * - POST   /attendance                     add a record for a person, requires attendance.approve
+ * - GET    /attendance/:id                 read one (own or approver)
+ * - POST   /attendance/:id/approve         requires attendance.approve
+ * - POST   /attendance/:id/reject          requires attendance.approve
+ * - POST   /attendance/:id/correct         requires attendance.approve
+ * - GET    /attendance/cost-estimate       planned vs. actual cost (budgets module)
+ * - GET    /attendance/timesheet           hours per person of a unit, requires attendance.read
+ * - GET    /attendance/periods             closed periods, requires attendance.read
+ * - POST   /attendance/periods             close a period, requires attendance.approve
+ * - DELETE /attendance/periods/:id         reopen a period, requires attendance.approve
+ * - GET    /attendance/periods/:id/export  its hours as a file, requires attendance.read
  *
  * Attendance is core; the kiosk punch and the cost estimate belong to the optional
  * modules `kiosk` and `budgets` and answer 404 while those are off.

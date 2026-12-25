@@ -1,11 +1,11 @@
 /**
- * Shift routes — `/api/shifts`, covering both shift templates and the concrete
+ * Shift routes — `/shifts`, covering both shift templates and the concrete
  * shifts generated from them.
  *
  * ROUTE ORDER IS LOAD-BEARING HERE, NOT COSMETIC. `/templates` and
  * `/templates/:id` are registered BEFORE `/:id`. Express matches in
  * registration order, so with the reverse ordering a request for
- * `GET /api/shifts/templates` would match `/:id` with `id = "templates"`,
+ * `GET /shifts/templates` would match `/:id` with `id = "templates"`,
  * fail `idParam` validation (`positiveInt`) and return a 400 that names a path
  * parameter the caller never supplied. Any new literal-prefixed route must go
  * above the `/:id` block for the same reason.

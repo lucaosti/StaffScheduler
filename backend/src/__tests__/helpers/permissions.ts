@@ -8,14 +8,10 @@
 
 import { User } from '../../types';
 
-// These lists must mirror the role_permissions seeds in the baseline
-// migration (db/migrations/*_initial_schema.sql) exactly, less the codes a later
-// migration removed: route tests use
-// them to decide what a given role may do, so a code missing here silently
-// weakens every authorization test for that area (this happened with the
-// attendance.* and responsibility.* codes). When a
-// migration adds a permission or changes a role's grants, update these lists
-// in the same PR.
+// These lists mirror the grants of the migrated database: route tests use them
+// to decide what a role may do, so a missing code silently weakens every
+// authorization test for that area. documentation.integration.test.ts fails
+// when they differ.
 export const ALL_PERMISSIONS: string[] = [
   'employee.read', 'employee.manage',
   'schedule.read', 'schedule.manage', 'schedule.publish', 'schedule.optimize',
@@ -33,6 +29,8 @@ export const ALL_PERMISSIONS: string[] = [
   'settings.manage', 'role.manage', 'privacy.manage',
   'responsibility.read', 'responsibility.manage',
   'attendance.read', 'attendance.approve',
+  'timeline.read', 'timeline.read_all',
+  'payroll.manage', 'delegation.self',
 ];
 
 export const MANAGER_PERMISSIONS: string[] = [
@@ -51,10 +49,12 @@ export const MANAGER_PERMISSIONS: string[] = [
   'user.read', 'user.manage',
   'responsibility.read', 'responsibility.manage',
   'attendance.read', 'attendance.approve',
+  'timeline.read', 'timeline.read_all',
 ];
 
 export const EMPLOYEE_PERMISSIONS: string[] = [
   'schedule.read', 'department.read', 'org_unit.read', 'policy.read', 'employee.read',
+  'timeline.read',
 ];
 
 export const permissionsForRole = (role?: string): string[] => {

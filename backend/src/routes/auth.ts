@@ -69,9 +69,9 @@ export const createAuthRouter = (pool: Pool) => {
  *
  * A method that needs a server-generated challenge before it can be
  * verified (email, WebAuthn) requires a prior call to
- * `POST /api/auth/login/challenge` with the same credentials.
+ * `POST /auth/login/challenge` with the same credentials.
  *
- * @route POST /api/auth/login
+ * @route POST /auth/login
  * @header [X-Client-Type]  Set to "mobile" to also receive the token values in the
  *                          body (see below) — an explicit opt-in for the Capacitor
  *                          app; absent for every other caller, including the web SPA.
@@ -182,7 +182,7 @@ router.post('/login', loginLimiter, validateBody(loginBody), async (req: Request
 
 /**
  * Requests a fresh 2FA challenge DURING login, before a session exists —
- * the pre-session equivalent of the authenticated `POST /api/auth/2fa/challenge`.
+ * the pre-session equivalent of the authenticated `POST /auth/2fa/challenge`.
  * Needed for any method whose code must be generated first (email) or whose
  * assertion the browser can only request against a fresh server challenge
  * (WebAuthn); TOTP needs no challenge, since its code is computed from a
@@ -198,7 +198,7 @@ router.post('/login', loginLimiter, validateBody(loginBody), async (req: Request
  * `authenticate`) — it lives here, alongside `/login`, so an unauthenticated
  * request never has to pass through that router's `authenticate` gate at all.
  *
- * @route POST /api/auth/login/challenge
+ * @route POST /auth/login/challenge
  * @body  {string} email
  * @body  {string} password
  * @body  {string} methodType  Which enrolled method to challenge
@@ -233,7 +233,7 @@ router.post('/login/challenge', loginLimiter, validateBody(twoFactorLoginChallen
  * Asks for a password-reset email. Answers before looking the address up, so
  * neither the body, the timing nor a failure tells whether an account exists.
  *
- * @route POST /api/auth/password-reset/request
+ * @route POST /auth/password-reset/request
  * @body  {string} email
  */
 router.post('/password-reset/request', passwordLinkLimiter, validateBody(passwordResetRequestBody), resetAddressLimiter, async (_req: Request, res: Response) => {
@@ -250,7 +250,7 @@ router.post('/password-reset/request', passwordLinkLimiter, validateBody(passwor
  * Sets the password behind a one-time link, from a reset or an invitation. It
  * does not sign the person in: a second factor, if enabled, still applies.
  *
- * @route POST /api/auth/password-reset/confirm
+ * @route POST /auth/password-reset/confirm
  * @body  {string} token     The token in the link
  * @body  {string} password  The new password
  */
@@ -264,7 +264,7 @@ router.post('/password-reset/confirm', passwordLinkLimiter, validateBody(passwor
  * Changes the caller's own password and ends all their sessions. This one goes
  * on with the new tokens it is given, as after a login.
  *
- * @route POST /api/auth/password
+ * @route POST /auth/password
  * @middleware authenticate
  * @body  {string} currentPassword
  * @body  {string} newPassword
@@ -288,7 +288,7 @@ router.post('/password', authenticate, passwordLinkLimiter, validateBody(passwor
  *
  * Validates the incoming JWT and returns the user record (without secrets).
  *
- * @route      GET /api/auth/verify
+ * @route      GET /auth/verify
  * @middleware authenticate
  * @returns    {Object} `{ success, data: <user> }`
  */
@@ -323,7 +323,7 @@ router.get('/verify', authenticate, (req: Request, res: Response) => {
  * service); only where the token is READ FROM differs, and only when the
  * mobile signal is explicitly present.
  *
- * @route   POST /api/auth/refresh
+ * @route   POST /auth/refresh
  * @cookie  refresh_token       the current refresh token (web, and mobile as a fallback source)
  * @body    {string} [refreshToken]  the current refresh token — consulted only when
  *                                   `X-Client-Type: mobile` is present and the cookie is absent
@@ -426,7 +426,7 @@ router.post('/refresh', validateBody(refreshBody), async (req: Request, res: Res
  * Always 200 and always clears the cookies: the client must be able to finish
  * its local logout whatever state the server-side session was in.
  *
- * @route   POST /api/v1/auth/refresh/logout
+ * @route   POST /auth/refresh/logout
  * @cookie  refresh_token       the session to end (web)
  * @body    {string} [refreshToken]  the session to end — consulted only when
  *                                   `X-Client-Type: mobile` is present and the cookie is absent

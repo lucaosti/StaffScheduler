@@ -76,7 +76,7 @@ export const validateParams = <T>(schema: ZodType<T>) =>
  *
  * WHY THIS EXISTS ALONGSIDE validateParams/validateBody: query strings were
  * the one boundary read raw, with each route hand-casting `req.query.x as
- * string` and calling `parseInt` inline. That is how `GET /api/assignments`
+ * string` and calling `parseInt` inline. That is how `GET /assignments`
  * came to advertise filters in its OpenAPI spec while the handler never read
  * them — nothing tied the documented contract to the parsing code. Routing
  * query parsing through a schema makes the accepted parameters declarative and

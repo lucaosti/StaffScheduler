@@ -39,7 +39,7 @@ export const createDashboardRouter = (pool: Pool) => {
       : new RbacService(pool).getUserOrgUnitSubtreeIds(user.id);
 
   /**
-   * @route GET /api/dashboard/stats
+   * @route GET /dashboard/stats
    * @returns Dashboard statistics and KPIs
    */
   router.get('/stats', authenticate, async (req: Request, res: Response) => {
@@ -48,7 +48,7 @@ export const createDashboardRouter = (pool: Pool) => {
   });
 
   /**
-   * @route GET /api/dashboard/attention-items
+   * @route GET /dashboard/attention-items
    * @returns Understaffed shifts and aging pending approvals for this caller
    */
   router.get('/attention-items', authenticate, async (req: Request, res: Response) => {

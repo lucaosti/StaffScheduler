@@ -1,9 +1,9 @@
 /**
  * Bulk import routes (F16). Manager only.
  *
- *   POST /api/import/employees  body: { csv: string, orgUnitId: number } with either
+ *   POST /import/employees  body: { csv: string, orgUnitId: number } with either
  *                                    defaultPassword: string or sendInvitation: true
- *   POST /api/import/shifts     body: { csv: string }
+ *   POST /import/shifts     body: { csv: string }
  *
  * Body is plain JSON with the CSV text inside (multipart upload would add
  * dependency surface for marginal benefit at this scope).

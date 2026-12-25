@@ -1,5 +1,5 @@
 /**
- * Skills catalogue routes — `/api/skills`.
+ * Skills catalogue routes — `/skills`.
  *
  * PERMISSIONS. Reading is gated on `employee.read`: skill names already reach
  * anyone who can see a staff record, since they are part of it, and a picker
