@@ -9,6 +9,7 @@
 
 import { expect, test } from '@playwright/test';
 import { ADMIN_STATE_FILE } from './helpers';
+import { chooseDepartment } from './planning';
 
 // Signed in through the run's one shared login (see global-setup.ts).
 test.use({ storageState: ADMIN_STATE_FILE });
@@ -80,6 +81,7 @@ test('admin can create a schedule via the UI', async ({ page }) => {
 // week grid only a person's name is a green badge.
 test('the week grid names the people on a shift', async ({ page }) => {
   await page.goto('/schedule');
+  await chooseDepartment(page, 'Surgery');
   await expect(page.getByRole('table').locator('.badge.bg-success').first()).toHaveText(/\S+ \S+/);
 });
 
@@ -115,7 +117,7 @@ test('a planner fills a week from a template and sees the shifts in the grid', a
   await fill.getByRole('button', { name: /create shifts/i }).click();
   await expect(page.getByText(/shifts created: 5\./i)).toBeVisible();
 
-  await page.locator('.schedule-page select').selectOption({ label: name });
+  await chooseDepartment(page, name);
   const rows = page.getByRole('table').locator('tbody tr');
   await expect(rows).toHaveCount(5);
   await expect(rows.first()).toContainText(day(1));

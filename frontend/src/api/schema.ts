@@ -14730,6 +14730,7 @@ export interface components {
             description: string | null;
             parentId: number | null;
             managerUserId: number | null;
+            managerName: string | null;
             isActive: boolean;
             /** Format: date-time */
             createdAt: string;

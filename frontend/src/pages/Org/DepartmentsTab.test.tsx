@@ -62,9 +62,11 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockPermissions = ADMIN;
   (departmentService.getDepartments as jest.Mock).mockResolvedValue({ success: true, data: [icu, lab, closed] });
-  (getEmployees as jest.Mock).mockImplementation(async ({ department }) => ({
+  (getEmployees as jest.Mock).mockImplementation(async ({ department, isActive }) => ({
     success: true,
-    data: department === '1' ? [anna, carla] : department === '2' ? [] : [anna, bruno, carla],
+    data: (department === '1' ? [anna, carla] : department === '2' ? [] : [anna, bruno, carla]).filter(
+      (person) => isActive === undefined || person.isActive
+    ),
   }));
   for (const call of [
     departmentService.createDepartment,

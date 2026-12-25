@@ -9,9 +9,8 @@ import { useTranslation } from 'react-i18next';
 import { ASSIGNMENT_POLICY_KEYS } from '@staff-scheduler/shared';
 import type { Policy, PolicyExceptionRequest } from '../../services/policyService';
 import EmptyState from '../../components/EmptyState';
-import PersonOptions from '../../components/PersonOptions';
+import PersonSelect from '../../components/PersonSelect';
 import ShiftSelect from '../../components/ShiftSelect';
-import { usePeopleQuery } from '../../hooks/useEmployees';
 import { formatDate, formatTime } from '../../utils/format';
 import { policyKeyLabel, scopeLabel } from './policyLabels';
 
@@ -36,13 +35,6 @@ interface Props {
   onReject: (id: number) => void;
   onCancel: (id: number) => void;
 }
-
-/** A component of its own so that only callers who may name others load the list. */
-const OtherPeople: React.FC<Pick<Props, 'currentUserId'>> = ({ currentUserId }) => {
-  const { data: people = [], error } = usePeopleQuery();
-  if (error) return <option disabled>{error.message}</option>;
-  return <PersonOptions people={people.filter((p) => String(p.id) !== String(currentUserId))} />;
-};
 
 const ExceptionList: React.FC<Props> = ({
   exceptions,
@@ -87,15 +79,19 @@ const ExceptionList: React.FC<Props> = ({
           </select>
         </div>
         <div className="col-md-2">
-          <select
-            className="form-select"
-            aria-label={t('policies.exceptions.columns.person')}
-            value={exceptionForm.userId}
-            onChange={(e) => onFormChange({ ...exceptionForm, userId: e.target.value })}
-          >
-            <option value="">{t('policies.exceptions.form.myself')}</option>
-            {canNameOthers && <OtherPeople currentUserId={currentUserId} />}
-          </select>
+          {canNameOthers ? (
+            <PersonSelect
+              aria-label={t('policies.exceptions.columns.person')}
+              placeholder={t('policies.exceptions.form.myself')}
+              exclude={[Number(currentUserId)]}
+              value={exceptionForm.userId}
+              onChange={(e) => onFormChange({ ...exceptionForm, userId: e.target.value })}
+            />
+          ) : (
+            <select className="form-select" aria-label={t('policies.exceptions.columns.person')}>
+              <option value="">{t('policies.exceptions.form.myself')}</option>
+            </select>
+          )}
         </div>
         <div className="col-md-4">
           <ShiftSelect

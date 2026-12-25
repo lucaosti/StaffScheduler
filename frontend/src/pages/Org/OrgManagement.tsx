@@ -31,8 +31,6 @@ import {
   useOrgLoansQuery,
 } from '../../hooks/useOrg';
 import { useEnabledModules } from '../../hooks/useModules';
-import { usePeopleQuery } from '../../hooks/useEmployees';
-import ErrorAlert from '../../components/ErrorAlert';
 import OrgTree from '../orgManagement/OrgTree';
 import MemberList from '../orgManagement/MemberList';
 import DepartmentsTab from './DepartmentsTab';
@@ -78,8 +76,6 @@ const OrgManagement: React.FC = () => {
   const unitsQuery = useOrgUnitsQuery();
   const loansQuery = useOrgLoansQuery(loansOn);
   const membersQuery = useOrgUnitMembersQuery(selectedUnitId);
-  const peopleQuery = usePeopleQuery();
-  const people = peopleQuery.data ?? [];
 
   const units = unitsQuery.data?.units ?? [];
   const tree = unitsQuery.data?.tree ?? [];
@@ -109,7 +105,6 @@ const OrgManagement: React.FC = () => {
           />
         </div>
       )}
-      {peopleQuery.isError && <ErrorAlert error={peopleQuery.error} onRetry={peopleQuery.refetch} />}
 
       <QueryState
         isLoading={unitsQuery.isLoading || loansQuery.isLoading}
@@ -182,7 +177,6 @@ const OrgManagement: React.FC = () => {
           units={units}
           selectedUnitId={selectedUnitId}
           members={members}
-          people={people}
           busy={memberActions.busy}
           canManage={canManageMembers}
           memberForm={memberActions.memberForm}
@@ -200,7 +194,6 @@ const OrgManagement: React.FC = () => {
         <LoansTab
           units={units}
           loans={loans}
-          people={people}
           refreshLoans={refreshLoans}
           setError={setError}
         />

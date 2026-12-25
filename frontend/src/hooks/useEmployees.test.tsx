@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   useEmployeesPage,
-  usePeopleQuery,
+  useDepartmentMembersQuery,
   useDepartmentsQuery,
   useDeleteEmployee,
   useSaveEmployee,
@@ -30,24 +30,12 @@ const makeWrapper = (client: QueryClient) => {
 
 beforeEach(() => jest.clearAllMocks());
 
-describe('usePeopleQuery', () => {
-  it('asks for everyone, without a page size', async () => {
-    (employeeService.getEmployees as jest.Mock).mockResolvedValue({ success: true, data: [{ id: 1 }] });
-    const { result } = renderHook(() => usePeopleQuery(), { wrapper: makeWrapper(makeClient()) });
-    await waitFor(() => expect(result.current.data).toEqual([{ id: 1 }]));
-    expect(employeeService.getEmployees).toHaveBeenCalledWith({ department: undefined });
-  });
-
+describe('useDepartmentMembersQuery', () => {
   it('asks for the members of one department', async () => {
     (employeeService.getEmployees as jest.Mock).mockResolvedValue({ success: true, data: [] });
-    const { result } = renderHook(() => usePeopleQuery({ departmentId: 3 }), { wrapper: makeWrapper(makeClient()) });
+    const { result } = renderHook(() => useDepartmentMembersQuery(3), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(employeeService.getEmployees).toHaveBeenCalledWith({ department: '3' });
-  });
-
-  it('does not fetch when explicitly disabled', () => {
-    renderHook(() => usePeopleQuery({ enabled: false }), { wrapper: makeWrapper(makeClient()) });
-    expect(employeeService.getEmployees).not.toHaveBeenCalled();
   });
 
   it('throws with the server error message on failure', async () => {
@@ -55,7 +43,7 @@ describe('usePeopleQuery', () => {
       success: false,
       error: { message: 'no access' },
     });
-    const { result } = renderHook(() => usePeopleQuery(), { wrapper: makeWrapper(makeClient()) });
+    const { result } = renderHook(() => useDepartmentMembersQuery(3), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect((result.current.error as Error).message).toBe('no access');
   });

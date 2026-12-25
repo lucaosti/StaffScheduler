@@ -34,8 +34,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import { useAuthorityQuery } from '../../hooks/useOrg';
-import { usePeopleQuery } from '../../hooks/useEmployees';
-import PersonOptions from '../../components/PersonOptions';
+import PersonSelect from '../../components/PersonSelect';
 import type { AuthorityApprovalStep, AuthorityPerson } from '../../services/orgService';
 
 const fullName = (p: AuthorityPerson) => `${p.firstName} ${p.lastName}`;
@@ -49,7 +48,6 @@ const Authority: React.FC = () => {
   // The gates the server applies to another person's profile and to the list of
   // people; they only decide whether to offer the field, never the answer.
   const canLookUpOthers = can(user, 'org_unit.read') && can(user, 'employee.read');
-  const people = usePeopleQuery({ enabled: canLookUpOthers }).data ?? [];
 
   /** How an approver was chosen, in words rather than in the enum's spelling. */
   const SCOPE_LABEL_KEYS: Record<string, string> = {
@@ -94,15 +92,14 @@ const Authority: React.FC = () => {
             <label className="form-label small mb-1" htmlFor="authority-person">
               {t('authority.lookupLabel')}
             </label>
-            <select
+            <PersonSelect
               id="authority-person"
               className="form-select form-select-sm"
+              placeholder={t('authority.me')}
+              exclude={[Number(user?.id)]}
               value={subjectId ?? ''}
               onChange={(e) => setSubjectId(Number(e.target.value) || null)}
-            >
-              <option value="">{t('authority.me')}</option>
-              <PersonOptions people={people.filter((p) => Number(p.id) !== user?.id)} />
-            </select>
+            />
           </div>
         )}
       </div>

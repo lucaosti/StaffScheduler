@@ -22,7 +22,10 @@
  */
 
 import { ApiResponse, GenerationResult, ReplanProposal, Schedule, ScheduleWithShifts, SoftRuleBreach } from '../types';
+import type { paths } from '../api/schema';
 import { apiClient } from '../api/client';
+
+export type ScheduleFilters = NonNullable<paths['/schedules']['get']['parameters']['query']>;
 
 interface CreateScheduleParams {
   name: string;
@@ -57,8 +60,8 @@ interface PredecessorCandidate {
 const resolveNotes = (params: Partial<CreateScheduleParams>): string | undefined =>
   params.notes ?? params.description;
 
-export const getSchedules = (params?: Record<string, string>) =>
-  apiClient.get<Schedule[], '/schedules'>('/schedules', { query: params });
+export const getSchedules = (filters: ScheduleFilters = {}) =>
+  apiClient.get<Schedule[], '/schedules'>('/schedules', { query: filters });
 
 export const getScheduleWithShifts = (id: string | number) =>
   apiClient.get<ScheduleWithShifts, '/schedules/{id}/shifts'>('/schedules/{id}/shifts', {

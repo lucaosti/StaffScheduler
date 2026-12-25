@@ -8,7 +8,7 @@
 import { expect, test } from '@playwright/test';
 import { todayIso } from '../src/utils/format';
 import { addEmployee, adminPage, login } from './helpers';
-import { addDepartment, assign, draftShift, publish } from './planning';
+import { addDepartment, assign, chooseDepartment, draftShift, publish } from './planning';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Nothing here depends on the engine');
 
@@ -26,6 +26,7 @@ test('a finished schedule is archived and then refuses changes', async ({ browse
   // The page opens on today, and this shift is in the past.
   const openShiftMenu = async (page = planner) => {
     await page.goto('/shifts');
+    await chooseDepartment(page, department);
     await page.getByLabel('From', { exact: true }).fill(todayIso(-7));
     await page.locator('.card', { hasText: department }).getByRole('button', { name: 'Shift actions' }).click();
   };

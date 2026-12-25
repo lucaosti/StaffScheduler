@@ -218,7 +218,7 @@ describe('<ApprovalWorkflows />', () => {
 
   it.each([
     [{ approverRoleId: 2 }, 'role: Manager'],
-    [{ approverUserId: 7 }, 'person: Anna Rossi'],
+    [{ approverUserId: 7, approverName: 'Anna Rossi' }, 'person: Anna Rossi'],
     [{ approverPermissionCode: 'timeoff.approve' }, 'Decide time off'],
   ])('names the approver of a step with %j', async (approver, text) => {
     mockListWorkflows.mockResolvedValue({ success: true, data: [{ ...WF_1, steps: [{ ...WF_1.steps[0], ...approver }] }] });

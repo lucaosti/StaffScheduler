@@ -15,12 +15,11 @@ import {
   CreateWorkflowBody,
 } from '../../services/approvalWorkflowService';
 import { SCOPE_LABEL_KEYS } from './WorkflowTable';
-import { usePeopleQuery } from '../../hooks/useEmployees';
 import { useRolesAndPermissionsQuery } from '../../hooks/useRbac';
 import Modal from '../../components/Modal';
 import ButtonSpinner from '../../components/ButtonSpinner';
 import ErrorAlert from '../../components/ErrorAlert';
-import PersonOptions from '../../components/PersonOptions';
+import PersonSelect from '../../components/PersonSelect';
 
 const SCOPE_KEYS = Object.keys(SCOPE_LABEL_KEYS) as ApproverScope[];
 
@@ -55,7 +54,6 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
   const [description, setDescription] = useState('');
   const [steps, setSteps] = useState<ApprovalStep[]>([{ ...EMPTY_STEP }]);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const peopleQuery = usePeopleQuery({ enabled: show });
   const rbacQuery = useRolesAndPermissionsQuery(show);
   const { roles = [], permissions = [] } = rbacQuery.data ?? {};
 
@@ -131,7 +129,6 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
         {saveError && (
           <div className="alert alert-danger py-2 small" role="alert">{saveError}</div>
         )}
-        {peopleQuery.isError && <ErrorAlert error={peopleQuery.error} onRetry={peopleQuery.refetch} />}
         {rbacQuery.isError && <ErrorAlert error={rbacQuery.error} onRetry={rbacQuery.refetch} />}
         <div className="mb-3">
           <label htmlFor="wfChangeType" className="form-label">{t('admin.approvalWorkflows.modal.changeTypeLabel')} <span className="text-danger">*</span></label>
@@ -215,15 +212,19 @@ const WorkflowModal: React.FC<Props> = ({ show, mode, editing, saving, onClose, 
               {step.approverScope === 'company_user' && (
                 <div className="col-md-4">
                   <label htmlFor={`stepUserId-${i}`} className="form-label small">{t('admin.approvalWorkflows.modal.person')}</label>
-                  <select
+                  <PersonSelect
                     id={`stepUserId-${i}`}
                     className="form-select form-select-sm"
+                    placeholder={t('admin.approvalWorkflows.modal.choosePerson')}
+                    current={step.approverUserId ? { id: step.approverUserId, name: step.approverName } : undefined}
                     value={step.approverUserId ?? ''}
-                    onChange={(e) => updateStep(i, { approverUserId: Number(e.target.value) || null })}
-                  >
-                    <option value="">{t('admin.approvalWorkflows.modal.choosePerson')}</option>
-                    <PersonOptions people={peopleQuery.data ?? []} current={step.approverUserId} />
-                  </select>
+                    onChange={(e) =>
+                      updateStep(i, {
+                        approverUserId: Number(e.target.value) || null,
+                        approverName: e.target.selectedOptions[0].text,
+                      })
+                    }
+                  />
                 </div>
               )}
               {step.approverScope === 'responsibility_rule' && (

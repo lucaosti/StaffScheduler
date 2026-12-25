@@ -27,7 +27,7 @@ test('a stricter contract shows up as a broken rule on the schedule', async ({ b
   await draftShift(admin, department, daysAhead);
   await addShift(admin, department, lastDay);
   for (const day of [firstDay, lastDay]) {
-    await assign(await openShift(admin, `${department} ${day}`, 'Staff'), worker);
+    await assign(await openShift(admin, department, 'Staff', day), worker);
   }
 
   await admin.goto('/admin/employment-contracts');

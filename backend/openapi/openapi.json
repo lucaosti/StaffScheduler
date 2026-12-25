@@ -1125,6 +1125,12 @@
               }
             ]
           },
+          "managerName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "isActive": {
             "type": "boolean"
           },
@@ -1143,6 +1149,7 @@
           "description",
           "parentId",
           "managerUserId",
+          "managerName",
           "isActive",
           "createdAt",
           "updatedAt"

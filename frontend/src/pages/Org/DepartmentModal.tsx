@@ -12,22 +12,21 @@ import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createDepartmentBody } from '@staff-scheduler/shared';
-import type { Department, Employee, OrgUnit } from '../../types';
+import type { Department, OrgUnit } from '../../types';
 import type { CreateDepartmentData } from '../../services/departmentService';
 import { useSaveDepartment } from '../../hooks/useDepartments';
 import FormModal from '../../components/FormModal';
-import PersonOptions from '../../components/PersonOptions';
+import PersonSelect from '../../components/PersonSelect';
 
 interface Props {
   department?: Department;
   units: OrgUnit[];
-  people: Employee[];
   onClose: () => void;
 }
 
 const toId = (value: string | number | undefined) => (value ? Number(value) : undefined);
 
-const DepartmentModal: React.FC<Props> = ({ department, units, people, onClose }) => {
+const DepartmentModal: React.FC<Props> = ({ department, units, onClose }) => {
   const { t } = useTranslation();
   const save = useSaveDepartment(department?.id);
   // The server sends null, not nothing, for a field that is not set.
@@ -72,10 +71,12 @@ const DepartmentModal: React.FC<Props> = ({ department, units, people, onClose }
           choice is offered only while there is none. */}
       <div className="mb-3">
         <label htmlFor="department-manager" className="form-label">{t('departments.manager')}</label>
-        <select id="department-manager" className="form-select" {...register('managerId', { setValueAs: toId })}>
-          {managerId === undefined && <option value="">{t('departments.noManager')}</option>}
-          <PersonOptions people={people} current={managerId} />
-        </select>
+        <PersonSelect
+          id="department-manager"
+          placeholder={managerId === undefined ? t('departments.noManager') : undefined}
+          current={managerId ? { id: managerId, name: department?.managerName } : undefined}
+          {...register('managerId', { setValueAs: toId })}
+        />
       </div>
       <div className="mb-3">
         <label htmlFor="department-unit" className="form-label">{t('departments.orgUnit')}</label>

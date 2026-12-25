@@ -21,11 +21,12 @@ import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
-import { useSchedulePageData, useScheduleShifts, type ScheduleShift } from '../../hooks/useSchedulePage';
+import { useReloadSchedules, useSchedulesQuery, useScheduleShifts, type ScheduleShift } from '../../hooks/useSchedulePage';
 import { useShiftsInRange } from '../../hooks/useShifts';
 import { useAssignmentsQuery } from '../../hooks/useAssignments';
+import { useDepartmentFilter } from '../../hooks/useDepartments';
+import { useEmployeesPage } from '../../hooks/useEmployees';
 import { useHolidaysByDay } from '../../hooks/useOrg';
-import { ApiError } from '../../services/apiUtils';
 import ScheduleList from '../Schedule/ScheduleList';
 import FillFromTemplateModal from '../Schedule/FillFromTemplateModal';
 import CreateScheduleModal from '../Schedule/CreateScheduleModal';
@@ -38,11 +39,16 @@ import ShiftStaffingModal from '../Assignments/ShiftStaffingModal';
 import StatsBadge from '../Schedule/StatsBadge';
 import { useScheduleActions } from '../Schedule/useScheduleActions';
 import CsvImportNotice from '../../components/CsvImportNotice';
+import DepartmentFilter, { ChooseDepartment } from '../../components/DepartmentFilter';
+import Pagination from '../../components/Pagination';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
-import type { CsvImportResult } from '../../types';
+import type { CsvImportResult, Schedule as ScheduleType } from '../../types';
 import { toLocalDateString } from '../../utils/format';
 import { useIsNarrowViewport } from '../../hooks/useIsNarrowViewport';
+
+const PAGE_SIZE = 50;
+const NO_SCHEDULES: ScheduleType[] = [];
 
 /** The day before `date` and the seven days of the week it falls in, Sunday first. */
 const weekWithEve = (date: Date): Date[] =>
@@ -62,36 +68,28 @@ const Schedule: React.FC = () => {
   const canAssign = can(user, 'assignment.manage');
   // The review lists the proposals (optimize) and the live assignments, and ends in a decision (publish).
   const canReviewReplan = canGenerate && canPublish && canAssign;
-  // Server state is owned by the hooks in hooks/useSchedulePage: the page
-  // lists here, the visible week's shifts below, and the mutations inside
-  // useScheduleActions. Only genuinely local UI state lives in this component.
   // A week/month grid with a column per day genuinely cannot be reflowed into
   // something usable at phone width by CSS alone — the columns themselves
   // have to go. Below the breakpoint, both views render the same underlying
   // data as a day-by-day agenda list instead (see WeekView/MonthView).
   const isNarrow = useIsNarrowViewport();
-  const { query: pageQuery, reload: loadData } = useSchedulePageData();
-  const pageData = pageQuery.data;
-  // Memoized so the derived arrays keep a stable reference between renders while
-  // the query data is unchanged — otherwise the `?? []` fallbacks would be new
-  // arrays every render and churn the useMemo hooks that depend on them.
-  const schedules = useMemo(() => pageData?.schedules ?? [], [pageData]);
-  const employees = useMemo(() => pageData?.employees ?? [], [pageData]);
-  const departments = useMemo(() => pageData?.departments ?? [], [pageData]);
+  const reload = useReloadSchedules();
+  const filter = useDepartmentFilter();
+  const { departmentId } = filter;
 
   const actions = useScheduleActions();
 
   const [selectedWeek, setSelectedWeek] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<'week' | 'month'>('week');
   const [staffingShift, setStaffingShift] = useState<ScheduleShift | null>(null);
-  const [selectedDepartment, setSelectedDepartment] = useState('');
+  const [page, setPage] = useState(1);
   const [showImport, setShowImport] = useState(false);
   const [imported, setImported] = useState<CsvImportResult>();
 
   const holidays = useHolidaysByDay(
-    can(user, 'org_unit.read')
-      ? departments
-          .filter((d) => !selectedDepartment || String(d.id) === selectedDepartment)
+    can(user, 'org_unit.read') && filter.canRead
+      ? filter.departments
+          .filter((d) => departmentId === undefined || d.id === departmentId)
           .flatMap((d) => d.orgUnitId ?? [])
       : []
   );
@@ -114,21 +112,24 @@ const Schedule: React.FC = () => {
   const weekStartKey = toLocalDateString(weekDates[0]);
   const weekEndKey = toLocalDateString(weekDates[6]);
 
-  const weekQuery = useScheduleShifts(schedules, { startDate: eveKey, endDate: weekEndKey });
+  const weekSchedules = useSchedulesQuery(
+    { startDate: eveKey, endDate: weekEndKey, departmentId },
+    filter.canRead && viewMode === 'week'
+  );
+  const weekQuery = useScheduleShifts(weekSchedules.data?.schedules ?? NO_SCHEDULES);
 
   // The visible week's shifts, each with the day it is shown under: the day it
   // starts, or the first of the week when it runs over from the night before.
   const weekShifts = useMemo(
     () =>
       weekQuery.shifts
-        .filter((shift) => !selectedDepartment || String(shift.departmentId) === selectedDepartment)
         .map((shift) => {
           const runsOver = shift.endTime < shift.startTime && shift.endTime !== '00:00:00';
           return { shift, day: shift.date === eveKey && runsOver ? weekStartKey : shift.date };
         })
         .filter(({ day }) => day >= weekStartKey && day <= weekEndKey)
         .sort((a, b) => `${a.day}${a.shift.startTime}`.localeCompare(`${b.day}${b.shift.startTime}`)),
-    [weekQuery.shifts, selectedDepartment, eveKey, weekStartKey, weekEndKey]
+    [weekQuery.shifts, eveKey, weekStartKey, weekEndKey]
   );
 
   const navigateWeek = (direction: 'prev' | 'next') => {
@@ -156,16 +157,13 @@ const Schedule: React.FC = () => {
     return dates;
   }, [selectedWeek]);
 
-  // The month grid exercises the endpoint's real date-range and department
-  // filters rather than fetching every shift and discarding most of them, so
-  // it scales independently of how many shifts exist overall.
   const monthQuery = useShiftsInRange(
     {
       startDate: toLocalDateString(monthGridDates[0]),
       endDate: toLocalDateString(monthGridDates[monthGridDates.length - 1]),
-      departmentId: selectedDepartment ? Number(selectedDepartment) : undefined,
+      departmentId,
     },
-    { enabled: viewMode === 'month' }
+    filter.canRead && viewMode === 'month'
   );
   const monthShifts = useMemo(() => monthQuery.data ?? [], [monthQuery.data]);
   const monthLoading = monthQuery.isFetching;
@@ -183,16 +181,26 @@ const Schedule: React.FC = () => {
 
   const shownShifts = viewMode === 'week' ? weekShifts.map(({ shift }) => shift) : monthShifts;
   const todayKey = toLocalDateString(new Date());
-  const openSchedules = schedules.filter((schedule) => schedule.status !== 'archived');
+
+  // Those not over yet: what can still be generated, filled and staffed.
+  const upcomingSchedules = useSchedulesQuery({ startDate: todayKey, departmentId }, filter.canRead);
+  const openSchedules = (upcomingSchedules.data?.schedules ?? NO_SCHEDULES).filter((s) => s.status !== 'archived');
+  const listQuery = useSchedulesQuery({ departmentId, page, pageSize: PAGE_SIZE });
+  const listed = listQuery.data?.schedules ?? NO_SCHEDULES;
+  // A card may ask to generate a schedule that is over.
+  const finished = listed.filter(
+    (s) => String(s.id) === String(actions.selectedScheduleId) && !openSchedules.some((open) => open.id === s.id)
+  );
+  const headcount = useEmployeesPage({ page: 1, pageSize: 1 });
 
   // Read from the live shifts rather than kept from the last generation, so the
   // list survives a reload and loses each shift as soon as it is staffed.
-  const upcomingQuery = useScheduleShifts(openSchedules, { startDate: todayKey, endDate: '9999-12-31' });
+  const upcomingQuery = useScheduleShifts(openSchedules);
   const upcomingShifts = upcomingQuery.shifts.filter((s) => s.date >= todayKey && s.status !== 'cancelled');
   const shortShifts = upcomingShifts.filter((s) => s.assignedStaff < s.minStaff);
 
   // A skill can end, or be asked for, after the person was put on the shift (#1231).
-  const unskilledQuery = useAssignmentsQuery({ startDate: todayKey, lacksSkill: 'true' }, canAssign);
+  const unskilledQuery = useAssignmentsQuery({ startDate: todayKey, lacksSkill: 'true' }, canAssign && filter.canRead);
   const unskilledIds = new Set(unskilledQuery.data?.map((a) => a.id));
   const unskilledShifts = upcomingShifts.map((s) => ({
     ...s,
@@ -202,10 +210,10 @@ const Schedule: React.FC = () => {
   return (
     <div className="container-fluid py-4 schedule-page">
       <QueryState
-        isLoading={pageQuery.isLoading}
-        isError={pageQuery.isError}
-        error={pageQuery.error instanceof ApiError ? pageQuery.error.message : pageQuery.error}
-        onRetry={() => loadData()}
+        isLoading={filter.query.isLoading}
+        isError={filter.query.isError}
+        error={filter.query.error}
+        onRetry={filter.query.refetch}
         loadingMessage={t('schedule.loadingData')}
       >
       <div className="row mb-4">
@@ -242,7 +250,7 @@ const Schedule: React.FC = () => {
                 <button
                   className="btn btn-outline-secondary"
                   type="button"
-                  disabled={schedules.length === 0}
+                  disabled={openSchedules.length === 0}
                   onClick={() => setShowImport(true)}
                 >
                   <i className="bi bi-upload me-2" aria-hidden="true"></i>
@@ -299,25 +307,20 @@ const Schedule: React.FC = () => {
           </div>
         </div>
         <div className="col-md-3">
-          <select
-            className="form-select"
-            value={selectedDepartment}
-            onChange={(e) => setSelectedDepartment(e.target.value)}
-          >
-            <option value="">{t('schedule.allDepartments')}</option>
-            {departments.map((d) => (
-              <option key={d.id} value={String(d.id)}>
-                {d.name}
-              </option>
-            ))}
-          </select>
+          <DepartmentFilter filter={filter} onChange={() => setPage(1)} />
         </div>
         <div className="col-md-3">
-          <StatsBadge shiftCount={shownShifts.filter((s) => s.status !== 'cancelled').length} employeeCount={employees.length} />
+          {filter.canRead && headcount.data && (
+            <StatsBadge
+              shiftCount={shownShifts.filter((s) => s.status !== 'cancelled').length}
+              employeeCount={headcount.data.total}
+            />
+          )}
         </div>
       </div>
 
       {actions.error && <ErrorAlert message={actions.error} />}
+      {headcount.isError && <ErrorAlert error={headcount.error} onRetry={headcount.refetch} />}
       {holidays.error && <ErrorAlert error={holidays.error} />}
       {actions.info && (
         <div className="alert alert-success" role="alert">
@@ -328,12 +331,14 @@ const Schedule: React.FC = () => {
 
       <CsvImportNotice result={imported} />
 
-      {viewMode === 'week' && (
+      {filter.mustChoose && <ChooseDepartment />}
+
+      {filter.canRead && viewMode === 'week' && (
         <QueryState
-          isLoading={weekQuery.isLoading}
-          isError={Boolean(weekQuery.error)}
-          error={weekQuery.error}
-          onRetry={loadData}
+          isLoading={weekSchedules.isLoading || weekQuery.isLoading}
+          isError={Boolean(weekSchedules.error ?? weekQuery.error)}
+          error={weekSchedules.error ?? weekQuery.error}
+          onRetry={reload}
           loadingMessage={t('common.loading')}
         >
           <WeekView
@@ -347,49 +352,67 @@ const Schedule: React.FC = () => {
         </QueryState>
       )}
 
-      {viewMode === 'month' && (
-        <MonthView
-          isNarrow={isNarrow}
-          monthLoading={monthLoading}
-          monthGridDates={monthGridDates}
-          shiftsByDate={shiftsByDate}
-          selectedMonth={selectedWeek}
-          todayKey={todayKey}
-          formatDate={formatDate}
-          holidayOn={holidayOn}
-        />
+      {filter.canRead && viewMode === 'month' && (
+        <>
+          {monthQuery.isError && <ErrorAlert error={monthQuery.error} onRetry={monthQuery.refetch} />}
+          {!monthQuery.isLoadingError && (
+            <MonthView
+              isNarrow={isNarrow}
+              monthLoading={monthLoading}
+              monthGridDates={monthGridDates}
+              shiftsByDate={shiftsByDate}
+              selectedMonth={selectedWeek}
+              todayKey={todayKey}
+              formatDate={formatDate}
+              holidayOn={holidayOn}
+            />
+          )}
+        </>
       )}
 
       <div className="row mt-4">
         <div className="col-12">
           <h5 className="mb-3">{t('schedule.recentSchedules')}</h5>
-          {upcomingQuery.error && <ErrorAlert message={t('schedule.shortShifts.loadFailed')} onRetry={loadData} />}
+          {(upcomingSchedules.error ?? upcomingQuery.error) && (
+            <ErrorAlert message={t('schedule.shortShifts.loadFailed')} onRetry={reload} />
+          )}
           {unskilledQuery.error && (
             <ErrorAlert message={t('schedule.unskilled.loadFailed')} onRetry={unskilledQuery.refetch} />
           )}
-          <ScheduleList
-            schedules={schedules}
-            onFillFromTemplate={canFill ? actions.openFillModal : undefined}
-            shortShifts={shortShifts}
-            unskilledShifts={unskilledShifts}
-            canAssign={canAssign}
-            showSoftRules={canGenerate}
-            onGenerate={canGenerate ? (schedule) => actions.openGenerateModal(schedule.id) : undefined}
-            onReviewReplan={canReviewReplan ? actions.openReplanReview : undefined}
-            onPublish={canPublish ? actions.handlePublish : undefined}
-            onArchive={canManage ? actions.handleArchive : undefined}
-            onEdit={canManage ? actions.openEditModal : undefined}
-            onDuplicate={canManage ? actions.openDuplicateModal : undefined}
-            onDelete={canManage ? actions.handleDelete : undefined}
-            onCreateNew={canManage ? actions.openCreateModal : undefined}
-          />
+          <QueryState
+            isLoading={listQuery.isLoading}
+            isError={listQuery.isError}
+            error={listQuery.error}
+            onRetry={listQuery.refetch}
+            loadingMessage={t('schedule.loadingData')}
+          >
+            <ScheduleList
+              schedules={listed}
+              onFillFromTemplate={canFill ? actions.openFillModal : undefined}
+              shortShifts={shortShifts}
+              unskilledShifts={unskilledShifts}
+              canAssign={canAssign}
+              showSoftRules={canGenerate}
+              onGenerate={canGenerate ? (schedule) => actions.openGenerateModal(schedule.id) : undefined}
+              onReviewReplan={canReviewReplan ? actions.openReplanReview : undefined}
+              onPublish={canPublish ? actions.handlePublish : undefined}
+              onArchive={canManage ? actions.handleArchive : undefined}
+              onEdit={canManage ? actions.openEditModal : undefined}
+              onDuplicate={canManage ? actions.openDuplicateModal : undefined}
+              onDelete={canManage ? actions.handleDelete : undefined}
+              onCreateNew={canManage ? actions.openCreateModal : undefined}
+            />
+            <Pagination page={page} pageSize={PAGE_SIZE} total={listQuery.data?.total ?? 0} onChange={setPage} />
+          </QueryState>
         </div>
       </div>
 
       {staffingShift && (
         <ShiftStaffingModal
           shift={staffingShift}
-          canManage={openSchedules.some((schedule) => schedule.id === staffingShift.scheduleId)}
+          canManage={(weekSchedules.data?.schedules ?? NO_SCHEDULES).some(
+            (s) => s.id === staffingShift.scheduleId && s.status !== 'archived'
+          )}
           onClose={() => setStaffingShift(null)}
         />
       )}
@@ -397,7 +420,7 @@ const Schedule: React.FC = () => {
       <CreateScheduleModal
         show={actions.showCreateModal}
         source={actions.source}
-        departments={departments}
+        departments={filter.departments}
         isSaving={actions.isSaving}
         createError={actions.createError}
         onClose={actions.closeCreateModal}
@@ -416,7 +439,7 @@ const Schedule: React.FC = () => {
 
       <GenerateScheduleModal
         show={actions.showGenerateModal}
-        schedules={openSchedules}
+        schedules={[...finished, ...openSchedules]}
         selectedScheduleId={actions.selectedScheduleId}
         isGenerating={actions.isGenerating}
         stop={actions.stop}
@@ -429,7 +452,7 @@ const Schedule: React.FC = () => {
 
       {showImport && (
         <ImportShiftsModal
-          schedules={schedules}
+          schedules={openSchedules}
           onImported={(result) => {
             setImported(result);
             setShowImport(false);
@@ -441,7 +464,6 @@ const Schedule: React.FC = () => {
       {actions.reviewedScheduleId !== null && (
         <ReplanReviewModal
           scheduleId={actions.reviewedScheduleId}
-          employees={employees}
           isDeciding={actions.isDecidingReplan}
           decideError={actions.replanError}
           onDecide={actions.handleDecideReplan}

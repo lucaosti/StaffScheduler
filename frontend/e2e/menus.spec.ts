@@ -11,10 +11,12 @@
 
 import { expect, test } from '@playwright/test';
 import { adminPage } from './helpers';
+import { chooseDepartment } from './planning';
 
 test('the shift card menu opens and its Edit action opens the editor', async ({ browser }) => {
   const page = await adminPage(browser);
   await page.goto('/shifts');
+  await chooseDepartment(page, 'Surgery');
 
   await page.getByRole('button', { name: 'Shift actions' }).first().click();
   const edit = page.getByRole('menuitem', { name: 'Edit', exact: true });
@@ -50,6 +52,7 @@ test('a menu item other than the first takes the click', async ({ browser }) => 
     );
   });
   await page.goto('/shifts');
+  await chooseDepartment(page, 'Surgery');
 
   await page.getByRole('button', { name: 'Shift actions' }).first().click();
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();

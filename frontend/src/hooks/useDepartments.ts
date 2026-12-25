@@ -1,14 +1,10 @@
 /**
- * Departments as server state on their own.
- *
- * WHY SEPARATE FROM `useShiftsPageData`. That hook fetches shifts, schedules
- * and departments together because the shifts page needs all three at once. A
- * page that needs only the department list would pay for the other two, and
- * one of them — every shift in the system — is the expensive one.
+ * Departments as server state, and the one a page shows.
  *
  * @author Luca Ostinelli
  */
 
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   addDepartmentMember,
@@ -27,6 +23,28 @@ export function useDepartmentsQuery(enabled = true) {
     queryFn: async (): Promise<Department[]> => (await getDepartments()).data ?? [],
     enabled,
   });
+}
+
+/** With more departments than this, a page that lists shifts asks for one first: it reads the shifts of each. */
+const DEPARTMENTS_SHOWN_TOGETHER = 20;
+const NO_DEPARTMENTS: Department[] = [];
+
+/** The department chosen on a page, for `DepartmentFilter`; `canRead` says whether its lists may be asked for. */
+export function useDepartmentFilter() {
+  const query = useDepartmentsQuery();
+  const [departmentId, setDepartmentId] = useState<number>();
+  const departments = query.data ?? NO_DEPARTMENTS;
+  const hasMany = departments.length > DEPARTMENTS_SHOWN_TOGETHER;
+  const mustChoose = hasMany && departmentId === undefined;
+  return {
+    query,
+    departments,
+    departmentId,
+    setDepartmentId,
+    hasMany,
+    mustChoose,
+    canRead: query.data !== undefined && !mustChoose,
+  };
 }
 
 /**

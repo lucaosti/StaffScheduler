@@ -9,6 +9,11 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { todayIso } from '../src/utils/format';
 
+/** Shows one department on the open page, which asks for one when the journeys before left many. */
+export async function chooseDepartment(page: Page, name: string): Promise<void> {
+  await page.getByLabel('Filter by department').selectOption(name);
+}
+
 /** Adds the department `name`, in a unit of the demo organization unless another is named. */
 export async function addDepartment(planner: Page, name: string, unit = 'Surgery'): Promise<void> {
   await planner.goto('/org');
@@ -39,6 +44,9 @@ export async function draftShift(planner: Page, name: string, daysAhead: number)
 /** Adds a shift from 08:30 to 16:30 to the schedule `name`. */
 export async function addShift(planner: Page, name: string, date: string): Promise<void> {
   await planner.goto('/shifts');
+  await chooseDepartment(planner, name);
+  // A schedule that is over is offered while the page shows its days.
+  await planner.getByLabel('From', { exact: true }).fill(date);
   await planner.getByRole('button', { name: 'Add New Shift' }).click();
   const shift = planner.getByRole('dialog', { name: 'Add New Shift' });
   await shift.getByLabel('Schedule *').selectOption(name);
@@ -49,10 +57,16 @@ export async function addShift(planner: Page, name: string, date: string): Promi
   await expect(shift).toBeHidden();
 }
 
-/** Opens the editor, the staffing panel or the cancel question of the shift whose card says `card`: its department and, when there are several, its date. */
-export async function openShift(planner: Page, card: string, action: 'Edit' | 'Staff' | 'Cancel shift'): Promise<Locator> {
+/** Opens the editor, the staffing panel or the cancel question of the shift of `department`, on `date` when there are several. */
+export async function openShift(
+  planner: Page,
+  department: string,
+  action: 'Edit' | 'Staff' | 'Cancel shift',
+  date = ''
+): Promise<Locator> {
   await planner.goto('/shifts');
-  await planner.locator('.card', { hasText: card }).getByRole('button', { name: 'Shift actions' }).click();
+  await chooseDepartment(planner, department);
+  await planner.locator('.card', { hasText: `${department} ${date}` }).getByRole('button', { name: 'Shift actions' }).click();
   await planner.getByRole('menuitem', { name: action }).click();
   return planner.getByRole('dialog');
 }

@@ -82,7 +82,6 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(() => okResponse([
       { id: 9, firstName: 'Grace', lastName: 'Hopper', isActive: true },
-      { id: 10, firstName: 'Gone', lastName: 'Person', isActive: false },
     ]));
   assignToPeriod.mockReset().mockImplementation(() => okResponse({ id: 8 }));
   removeFromPeriod.mockReset().mockImplementation(() => okResponse(undefined));
@@ -191,7 +190,7 @@ describe('managing', () => {
     // rota.
     const person = await screen.findByLabelText('Person');
     await within(person).findByRole('option', { name: 'Grace Hopper' });
-    expect(within(person).queryByRole('option', { name: 'Gone Person' })).not.toBeInTheDocument();
+    expect(getEmployees).toHaveBeenCalledWith(expect.objectContaining({ isActive: 'true' }));
     await userEvent.selectOptions(person, '9');
     await userEvent.click(screen.getByRole('button', { name: 'Add to rota' }));
     await waitFor(() => expect(assignToPeriod).toHaveBeenCalledWith(1, 9));

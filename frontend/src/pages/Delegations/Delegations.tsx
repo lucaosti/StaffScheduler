@@ -18,9 +18,8 @@ import { useTranslation } from 'react-i18next';
 import { Delegation, CreateDelegationBody } from '../../services/delegationService';
 import { useAuth } from '../../contexts/AuthContext';
 import { useDelegationsQuery, useDelegationMutations, useUnitDelegableCodesQuery } from '../../hooks/useDelegations';
-import { usePeopleQuery } from '../../hooks/useEmployees';
 import { useOrgUnitsQuery } from '../../hooks/useOrg';
-import PersonOptions from '../../components/PersonOptions';
+import PersonSelect from '../../components/PersonSelect';
 import Modal from '../../components/Modal';
 import QueryState from '../../components/QueryState';
 import ButtonSpinner from '../../components/ButtonSpinner';
@@ -47,7 +46,6 @@ const Delegations: React.FC = () => {
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState({ ...EMPTY_FORM });
   const [createError, setCreateError] = useState<string | null>(null);
-  const peopleQuery = usePeopleQuery({ enabled: showCreate });
   const unitsQuery = useOrgUnitsQuery();
 
   // Revoke modal
@@ -216,20 +214,17 @@ const Delegations: React.FC = () => {
             {createError && (
               <div className="alert alert-danger py-2 small" role="alert">{createError}</div>
             )}
-            {peopleQuery.isError && <ErrorAlert error={peopleQuery.error} onRetry={peopleQuery.refetch} />}
             {unitsQuery.isError && <ErrorAlert error={unitsQuery.error} onRetry={unitsQuery.refetch} />}
             <div className="row g-3">
               <div className="col-md-6">
                 <label htmlFor="delegDelegatee" className="form-label">{t('delegations.form.delegatee')} <span className="text-danger">*</span></label>
-                <select
+                <PersonSelect
                   id="delegDelegatee"
-                  className="form-select"
+                  placeholder={t('delegations.form.chooseDelegatee')}
+                  exclude={[Number(user?.id)]}
                   value={form.delegateeId || ''}
                   onChange={(e) => setForm((f) => ({ ...f, delegateeId: Number(e.target.value) }))}
-                >
-                  <option value="">{t('delegations.form.chooseDelegatee')}</option>
-                  <PersonOptions people={(peopleQuery.data ?? []).filter((p) => Number(p.id) !== user?.id)} />
-                </select>
+                />
               </div>
               <div className="col-md-6">
                 <label htmlFor="delegExpiry" className="form-label">{t('delegations.form.expiresAt')} <span className="text-danger">*</span></label>

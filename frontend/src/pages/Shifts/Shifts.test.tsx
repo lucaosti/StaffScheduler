@@ -497,6 +497,31 @@ describe('<Shifts />', () => {
     expect(link).toHaveAttribute('href', expect.stringContaining('startDate=2026-04-01&endDate=2026-04-30'));
   });
 
+  it('asks for a department first when there are many, and reads the shifts of that one (#1351)', async () => {
+    mockGetDepartments.mockResolvedValue(ok(Array.from({ length: 21 }, (_, i) => ({ id: i + 1, name: `Ward ${i + 1}` }))));
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Choose a department' })).toBeInTheDocument();
+    expect(mockGetShifts).not.toHaveBeenCalled();
+    expect(mockGetSchedules).not.toHaveBeenCalled();
+
+    await userEvent.selectOptions(screen.getByLabelText('Filter by department'), 'Ward 10');
+    expect(await screen.findByRole('button', { name: /shift actions/i })).toBeInTheDocument();
+    expect(mockGetShifts).toHaveBeenCalledWith({ startDate: todayIso(), endDate: todayIso(27), departmentId: 10 });
+    expect(mockGetSchedules).toHaveBeenCalledWith({ startDate: todayIso(), departmentId: 10 });
+  });
+
+  it.each([
+    ['shifts', mockGetShifts],
+    ['schedules', mockGetSchedules],
+    ['departments', mockGetDepartments],
+  ])('says so when the %s are refused, and reads them again on request', async (_list, mock) => {
+    mock.mockRejectedValueOnce(new Error('Refused'));
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Refused');
+    await userEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+    expect(await screen.findByText(/Emergency Medicine 2026-04-02/i)).toBeInTheDocument();
+  });
+
   it('says so when the shift a link names cannot be read', async () => {
     mockGetShift.mockRejectedValue(new Error('Shift not found'));
     renderPage('/shifts?staff=9');

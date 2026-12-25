@@ -31,7 +31,7 @@ jest.mock('../../hooks/useOrg', () => ({
 
 const mockPeople = jest.fn();
 jest.mock('../../hooks/useEmployees', () => ({
-  usePeopleQuery: (...args: unknown[]) => mockPeople(...args),
+  useEmployeesPage: (...args: unknown[]) => mockPeople(...args),
 }));
 
 const person = (id: number, first = 'Anna', last = 'Rossi') => ({
@@ -74,10 +74,13 @@ const result = (data: unknown) => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockUseAuth.mockReturnValue({ user: { id: 9, permissions: [] } });
-  mockPeople.mockReturnValue(result([
-    { id: 9, firstName: 'Mario', lastName: 'Bianchi', isActive: true },
-    { id: 4, firstName: 'Elena', lastName: 'Costa', isActive: true },
-  ]));
+  mockPeople.mockReturnValue(result({
+    employees: [
+      { id: 9, firstName: 'Mario', lastName: 'Bianchi' },
+      { id: 4, firstName: 'Elena', lastName: 'Costa' },
+    ],
+    total: 2,
+  }));
   mockQuery.mockReturnValue(result(profile()));
 });
 

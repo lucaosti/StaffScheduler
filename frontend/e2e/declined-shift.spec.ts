@@ -8,7 +8,7 @@
 import { expect, test } from '@playwright/test';
 import { todayIso } from '../src/utils/format';
 import { addEmployee, adminPage, login } from './helpers';
-import { addDepartment, assign, draftShift, notice, openShift, publish } from './planning';
+import { addDepartment, assign, chooseDepartment, draftShift, notice, openShift, publish } from './planning';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Nothing here depends on the engine');
 
@@ -41,6 +41,7 @@ test('a declined shift comes back to the planner, who gives it to someone else',
   await expect(panel.getByRole('listitem').filter({ hasText: declines })).toContainText('cancelled');
 
   await planner.goto('/schedule');
+  await chooseDepartment(planner, department);
   await expect(short).toBeVisible();
   await card.getByRole('link', { name: `${date} 08:30–16:30 (0/1)` }).click();
   await assign(panel, takesOver);
@@ -48,6 +49,7 @@ test('a declined shift comes back to the planner, who gives it to someone else',
 
   // Back without a reload: the page still holds the old list and has to drop it.
   await planner.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Schedule', exact: true }).click();
+  await chooseDepartment(planner, department);
   await expect(card).toBeVisible();
   await expect(short).toHaveCount(0);
   await planner.context().close();

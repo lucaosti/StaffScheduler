@@ -40,8 +40,7 @@ import { can } from '../../utils/permissions';
 import QueryState from '../../components/QueryState';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import { useMyProfileQuery, useProfileQuery, useDirectoryMutations } from '../../hooks/useDirectory';
-import { usePeopleQuery } from '../../hooks/useEmployees';
-import ErrorAlert from '../../components/ErrorAlert';
+import PersonSelect from '../../components/PersonSelect';
 import { vcardUrl } from '../../services/directoryService';
 import type { DirectoryProfile, VcardImportPreviewRow } from '../../services/directoryService';
 import type { InitialCredential } from '../../types';
@@ -66,7 +65,6 @@ const Directory: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const mine = useMyProfileQuery();
-  const others = usePeopleQuery({ enabled: canReadOthers });
   const selected = useProfileQuery(selectedId ? Number(selectedId) : null, canReadOthers);
   const { saveFields, removeField, previewImport, runImport } = useDirectoryMutations();
 
@@ -130,20 +128,13 @@ const Directory: React.FC = () => {
       {canReadOthers && (
         <div className="mb-3">
           <label className="form-label" htmlFor="directory-person">{t('directory.personLabel')}</label>
-          <select
+          <PersonSelect
             id="directory-person"
-            className="form-select"
+            placeholder={t('directory.myProfile')}
+            includeInactive
             value={selectedId}
             onChange={(e) => setSelectedId(e.target.value)}
-          >
-            <option value="">{t('directory.myProfile')}</option>
-            {(others.data ?? []).map((e) => (
-              <option key={String(e.id)} value={String(e.id)}>
-                {[e.firstName, e.lastName].filter(Boolean).join(' ') || e.email}
-              </option>
-            ))}
-          </select>
-          {others.isError && <ErrorAlert error={others.error} onRetry={others.refetch} />}
+          />
         </div>
       )}
 

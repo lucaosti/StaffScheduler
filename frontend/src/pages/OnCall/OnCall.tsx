@@ -19,7 +19,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
-import PersonOptions from '../../components/PersonOptions';
+import PersonSelect from '../../components/PersonSelect';
 import QueryState from '../../components/QueryState';
 import {
   useMyOnCallQuery,
@@ -27,8 +27,6 @@ import {
   usePeriodAssignmentsQuery,
   useOnCallMutations,
 } from '../../hooks/useOnCall';
-import { usePeopleQuery } from '../../hooks/useEmployees';
-import ErrorAlert from '../../components/ErrorAlert';
 import type { OnCallPeriod } from '../../services/onCallService';
 import { formatTime, todayIso } from '../../utils/format';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
@@ -58,11 +56,6 @@ const OnCall: React.FC = () => {
   const periods = useOnCallPeriodsQuery({ start: from, end: to }, canRead);
   const openPeriod = periods.data?.find((p) => p.id === openPeriodId);
   const assignments = usePeriodAssignmentsQuery(openPeriod?.id ?? null);
-  // A numeric id field would be unusable. Anyone holding `oncall.manage` also
-  // holds `employee.read` in the default roles, so the real list is available
-  // — and it is only asked for while a period is open and the caller can
-  // actually add someone to it.
-  const employees = usePeopleQuery({ enabled: canManage && openPeriod !== undefined });
   const { remove, assign, unassign } = useOnCallMutations();
 
 
@@ -259,7 +252,6 @@ const OnCall: React.FC = () => {
               </ul>
             </QueryState>
 
-            {employees.isError && <ErrorAlert error={employees.error} onRetry={employees.refetch} />}
             {canManage && (
               <form
                 className="row g-2 align-items-end"
@@ -274,16 +266,13 @@ const OnCall: React.FC = () => {
               >
                 <div className="col-md-4">
                   <label className="form-label" htmlFor="oncall-user">{t('onCall.person')}</label>
-                  <select
+                  <PersonSelect
                     id="oncall-user"
-                    className="form-select"
+                    placeholder={t('onCall.chooseSomeone')}
                     value={assignUserId}
                     onChange={(e) => setAssignUserId(e.target.value)}
                     required
-                  >
-                    <option value="">{t('onCall.chooseSomeone')}</option>
-                    <PersonOptions people={employees.data ?? []} />
-                  </select>
+                  />
                 </div>
                 <div className="col-auto">
                   <button type="submit" className="btn btn-primary" disabled={assign.isPending}>

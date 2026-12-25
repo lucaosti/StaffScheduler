@@ -35,6 +35,7 @@ export interface OrgUnitNode extends OrgUnit {
 export interface UserOrgUnit {
   id: number;
   userId: number;
+  userName: string;
   orgUnitId: number;
   isPrimary: boolean;
   assignedAt: string;
@@ -87,6 +88,7 @@ type LoanStatus = NonNullable<LoanFilters['status']>;
 export interface EmployeeLoan {
   id: number;
   userId: number;
+  userName: string;
   fromOrgUnitId: number;
   toOrgUnitId: number;
   startDate: string;

@@ -62,21 +62,11 @@ export function useEmployeesPage(filters: EmployeeFilters) {
   });
 }
 
-/**
- * Everyone the caller may see, or the members of one department. For pickers
- * and member lists, which the paged list above would cut off. shortcut: the
- * server refuses more than 5000 people, make the pickers search on the server
- * when an organization outgrows that.
- *
- * @param enabled false when the caller has no use for the list yet — an
- * employee picker that is not on screen is a request for an answer nobody
- * reads.
- */
-export function usePeopleQuery({ departmentId, enabled = true }: { departmentId?: number; enabled?: boolean } = {}) {
+/** All the members of one department. To pick a person among everybody, use `PersonSelect`. */
+export function useDepartmentMembersQuery(departmentId: number) {
   return useQuery({
-    enabled,
-    queryKey: [...employeeKeys.all, 'people', departmentId ?? null],
-    queryFn: async () => (await fetchEmployees({ department: departmentId?.toString() })).employees,
+    queryKey: [...employeeKeys.all, 'members', departmentId],
+    queryFn: async () => (await fetchEmployees({ department: String(departmentId) })).employees,
   });
 }
 

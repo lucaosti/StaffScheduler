@@ -38,6 +38,7 @@ export type ApproverScope = ApprovalStepInput['approverScope'];
 export interface ApprovalStep extends ApprovalStepInput {
   id?: number;
   workflowId?: number;
+  approverName?: string | null;
 }
 
 export interface ApprovalWorkflow {

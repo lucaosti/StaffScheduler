@@ -20,7 +20,7 @@
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
-import { assertNotCut, UNPAGINATED_LIMIT } from '../utils/sql';
+import { assertNotCut, personNameSql, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { logger } from '../config/logger';
 import { ApproverResolutionService, ResolveContext } from './ApproverResolutionService';
@@ -35,6 +35,7 @@ type LoanStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
 interface EmployeeLoan {
   id: number;
   userId: number;
+  userName: string;
   fromOrgUnitId: number;
   toOrgUnitId: number;
   startDate: string;
@@ -68,9 +69,12 @@ interface ListLoanFilters {
   status?: LoanStatus;
 }
 
+const COLUMNS = `employee_loans.*, ${personNameSql('employee_loans.user_id')} AS user_name`;
+
 const mapRow = (row: RowDataPacket): EmployeeLoan => ({
   id: row.id as number,
   userId: row.user_id as number,
+  userName: row.user_name as string,
   fromOrgUnitId: row.from_org_unit_id as number,
   toOrgUnitId: row.to_org_unit_id as number,
   startDate: row.start_date as string,
@@ -175,7 +179,7 @@ export class EmployeeLoanService {
 
   async getById(id: number): Promise<EmployeeLoan | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM employee_loans WHERE id = ? LIMIT 1`,
+      `SELECT ${COLUMNS} FROM employee_loans WHERE id = ? LIMIT 1`,
       [id]
     );
     return rows.length === 0 ? null : mapRow(rows[0]);
@@ -208,7 +212,7 @@ export class EmployeeLoanService {
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM employee_loans${where} ORDER BY start_date DESC, id DESC ${UNPAGINATED_LIMIT}`,
+      `SELECT ${COLUMNS} FROM employee_loans${where} ORDER BY start_date DESC, id DESC ${UNPAGINATED_LIMIT}`,
       params
     );
     assertNotCut(rows, 'loans');

@@ -142,9 +142,19 @@ describe('reading', () => {
 
   it('lists a schedule\'s proposals newest first', async () => {
     const { pool, execute } = makePool();
-    execute.mockResolvedValueOnce([[proposalRow()], []]);
-    await new ReplanProposalService(pool).listForSchedule(9);
+    const people = [{ id: 1, name: 'Ada Lovelace' }];
+    execute.mockResolvedValueOnce([[proposalRow()], []]).mockResolvedValueOnce([people, []]);
+    const [proposal] = await new ReplanProposalService(pool).listForSchedule(9);
     expect(execute.mock.calls[0][0]).toContain('ORDER BY id DESC');
+    expect(execute.mock.calls[1][0]).toContain('IN (1,2,3)');
+    expect(proposal.people).toEqual(people);
+  });
+
+  it('asks for no names when the proposals name nobody', async () => {
+    const { pool, execute } = makePool();
+    execute.mockResolvedValueOnce([[], []]);
+    expect(await new ReplanProposalService(pool).listForSchedule(9)).toEqual([]);
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 });
 

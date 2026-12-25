@@ -13,11 +13,10 @@ import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { assignEmploymentContractBody } from '@staff-scheduler/shared';
 import ConfirmModal from '../../components/ConfirmModal';
-import ErrorAlert from '../../components/ErrorAlert';
+import PersonSelect from '../../components/PersonSelect';
 import QueryState from '../../components/QueryState';
 import { useActionFeedback } from '../../hooks/useActionFeedback';
 import { useContractMutations, useUserContractsQuery } from '../../hooks/useEmploymentContracts';
-import { usePeopleQuery } from '../../hooks/useEmployees';
 import type {
   AssignContractInput,
   ContractAssignment,
@@ -113,7 +112,6 @@ const ContractAssignments: React.FC<Props> = ({ contracts }) => {
   const [personId, setPersonId] = useState<number | null>(null);
   const [editing, setEditing] = useState<ContractAssignment | null>(null);
   const [removing, setRemoving] = useState<ContractAssignment | null>(null);
-  const people = usePeopleQuery();
   const history = useUserContractsQuery(personId);
   const { assign, correct, remove } = useContractMutations();
 
@@ -145,18 +143,16 @@ const ContractAssignments: React.FC<Props> = ({ contracts }) => {
           {message}
         </div>
       )}
-      {people.isError && <ErrorAlert error={people.error} onRetry={people.refetch} />}
       <div className="row mb-3">
         <div className="col-md-3">
           <label className="form-label" htmlFor="contract-person">{t('admin.employmentContracts.assignment.person')}</label>
-          <select id="contract-person" className="form-select" value={personId ?? ''} onChange={choosePerson}>
-            <option value="">{t('admin.employmentContracts.assignment.choosePerson')}</option>
-            {(people.data ?? []).map((e) => (
-              <option key={e.id} value={e.id}>
-                {[e.firstName, e.lastName].filter(Boolean).join(' ') || e.email}
-              </option>
-            ))}
-          </select>
+          <PersonSelect
+            id="contract-person"
+            placeholder={t('admin.employmentContracts.assignment.choosePerson')}
+            includeInactive
+            value={personId ?? ''}
+            onChange={choosePerson}
+          />
         </div>
       </div>
 

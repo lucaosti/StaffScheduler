@@ -10,7 +10,7 @@
  * @author Luca Ostinelli
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import type { RequiredSkill } from '@staff-scheduler/shared';
@@ -21,14 +21,17 @@ import ShiftModal from '../Shifts/ShiftModal';
 import ConfirmModal from '../../components/ConfirmModal';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
-import { useShift, useShiftsPageData, useDeleteShift, useSaveShift } from '../../hooks/useShifts';
-import { useFinishedOptimizationRefresh } from '../../hooks/useSchedulePage';
+import { useShift, useShiftsInRange, useDeleteShift, useSaveShift } from '../../hooks/useShifts';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
+import { useDepartmentFilter } from '../../hooks/useDepartments';
+import { useFinishedOptimizationRefresh, useSchedulesQuery } from '../../hooks/useSchedulePage';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import ShiftStaffingModal from '../Assignments/ShiftStaffingModal';
+import DepartmentFilter, { ChooseDepartment } from '../../components/DepartmentFilter';
 import ExportCsvLink from '../../components/ExportCsvLink';
 import DateRangeFields, { type DateRange } from '../../components/DateRangeFields';
-import { todayIso } from '../../utils/format';
+import { todayIso, toLocalDateString } from '../../utils/format';
 
 interface ConfirmState {
   show: boolean;
@@ -51,18 +54,12 @@ const Shifts: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedDepartment, setSelectedDepartment] = useState('');
+  const filter = useDepartmentFilter();
+  const { departmentId, departments } = filter;
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingShift, setEditingShift] = useState<Shift | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchTerm);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchTerm]);
+  const debouncedSearch = useDebouncedValue(searchTerm);
 
   // In the address, so a notice about an open shift can link to its staffing.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -77,18 +74,30 @@ const Shifts: React.FC = () => {
   // table refreshes itself after create/update/delete.
   // The next four weeks, until the person asks for other dates.
   const [range, setRange] = useState<DateRange>({ startDate: todayIso(), endDate: todayIso(27) });
-  const shiftsQuery = useShiftsPageData(range);
+  const shiftsQuery = useShiftsInRange({ ...range, departmentId }, filter.canRead);
+  const shifts = shiftsQuery.data;
   const deleteShift = useDeleteShift();
   const saveShift = useSaveShift();
 
-  const shifts = useMemo(() => shiftsQuery.data?.shifts ?? [], [shiftsQuery.data]);
   // Read on its own: a link may name a shift outside the dates on the page.
   const staffingQuery = useShift((canAssign && searchParams.get('staff')) || undefined);
   const staffingShift = staffingQuery.data;
-  const schedules = shiftsQuery.data?.schedules ?? [];
-  const openSchedules = schedules.filter((schedule) => schedule.status !== 'archived');
-  const archivedIds = new Set(schedules.filter((schedule) => schedule.status === 'archived').map((schedule) => schedule.id));
-  const departments = useMemo(() => shiftsQuery.data?.departments ?? [], [shiftsQuery.data]);
+  const staffingDay = toLocalDateString(staffingShift?.date);
+  const staffingSchedules = useSchedulesQuery(
+    { startDate: staffingDay, endDate: staffingDay, departmentId: staffingShift?.departmentId },
+    staffingShift !== undefined
+  );
+
+  // The shifts on the page may belong to schedules that are over, and a new one may go beyond its dates.
+  const shownSchedules = useSchedulesQuery({ ...range, departmentId }, filter.canRead);
+  const upcomingSchedules = useSchedulesQuery({ startDate: todayIso(), departmentId }, filter.canRead);
+  const schedules = [...(shownSchedules.data?.schedules ?? []), ...(upcomingSchedules.data?.schedules ?? [])];
+  const openSchedules = Array.from(
+    new Map(schedules.filter((s) => s.status !== 'archived').map((s) => [s.id, s])).values()
+  );
+  const archivedIds = new Set(schedules.filter((s) => s.status === 'archived').map((s) => s.id));
+  const reads = [filter.query, shiftsQuery, shownSchedules, upcomingSchedules];
+  const failed = reads.filter((query) => query.isError);
   const submitting = saveShift.isPending;
 
   const departmentNameById = useMemo(() => {
@@ -134,21 +143,12 @@ const Shifts: React.FC = () => {
     });
   };
 
-  const filteredShifts = useMemo(() => shifts.filter((shift) => {
-    const matchesSearch =
-      !debouncedSearch ||
-      (shift.departmentName || '')
-        .toLowerCase()
-        .includes(debouncedSearch.toLowerCase()) ||
-      (shift.notes && shift.notes.toLowerCase().includes(debouncedSearch.toLowerCase()));
-
-    const matchesDepartment =
-      !selectedDepartment ||
-      String(shift.departmentId) === selectedDepartment ||
-      shift.departmentName === selectedDepartment;
-
-    return matchesSearch && matchesDepartment;
-  }), [shifts, debouncedSearch, selectedDepartment]);
+  const filteredShifts = useMemo(() => {
+    const search = debouncedSearch.toLowerCase();
+    return (shifts ?? []).filter((shift) =>
+      [shift.departmentName, shift.notes].some((text) => (text ?? '').toLowerCase().includes(search))
+    );
+  }, [shifts, debouncedSearch]);
 
   const handleSubmitShift = async (event: React.FormEvent<HTMLFormElement>, requiredSkills?: RequiredSkill[]) => {
     event.preventDefault();
@@ -224,7 +224,7 @@ const Shifts: React.FC = () => {
             <div className="d-flex gap-2">
             <ExportCsvLink
               path="/shifts/export"
-              params={{ ...range, departmentId: selectedDepartment }}
+              params={{ ...range, departmentId }}
               disabled={filteredShifts.length === 0}
               className="btn btn-outline-secondary"
             />
@@ -266,18 +266,7 @@ const Shifts: React.FC = () => {
           </div>
         </div>
         <div className="col-md-3">
-          <select
-            className="form-select"
-            value={selectedDepartment}
-            onChange={(e) => setSelectedDepartment(e.target.value)}
-          >
-            <option value="">{t('shifts.allDepartments')}</option>
-            {departments.map((d) => (
-              <option key={d.id} value={String(d.id)}>
-                {d.name}
-              </option>
-            ))}
-          </select>
+          <DepartmentFilter filter={filter} />
         </div>
         <div className="col-md-3">
           <div className="text-muted">
@@ -290,6 +279,9 @@ const Shifts: React.FC = () => {
 
       {error && <ErrorAlert message={error} />}
       {staffingQuery.isError && <ErrorAlert error={staffingQuery.error} onRetry={staffingQuery.refetch} />}
+      {staffingSchedules.isError && (
+        <ErrorAlert error={staffingSchedules.error} onRetry={staffingSchedules.refetch} />
+      )}
       {info && (
         <div className="alert alert-success" role="alert">
           <i className="bi bi-check-circle me-2" aria-hidden="true"></i>
@@ -298,10 +290,12 @@ const Shifts: React.FC = () => {
       )}
 
       <QueryState
-        isLoading={shiftsQuery.isLoading}
-        isError={shiftsQuery.isError}
-        error={shiftsQuery.error instanceof ApiError ? shiftsQuery.error.message : shiftsQuery.error}
-        onRetry={() => shiftsQuery.refetch()}
+        isLoading={reads.some((query) => query.isLoading)}
+        isError={failed.length > 0}
+        error={failed[0]?.error}
+        onRetry={() => failed.forEach((query) => query.refetch())}
+        isEmpty={filter.mustChoose}
+        empty={<ChooseDepartment />}
         loadingMessage={t('shifts.loading')}
       >
         <ShiftTable
@@ -344,7 +338,10 @@ const Shifts: React.FC = () => {
       {staffingShift && (
         <ShiftStaffingModal
           shift={staffingShift}
-          canManage={!archivedIds.has(Number(staffingShift.scheduleId)) && staffingShift.status !== 'cancelled'}
+          canManage={
+            staffingShift.status !== 'cancelled' &&
+            (staffingSchedules.data?.schedules.some((s) => s.id === staffingShift.scheduleId && s.status !== 'archived') ?? false)
+          }
           onClose={() => setSearchParams({})}
         />
       )}

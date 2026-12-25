@@ -6,22 +6,21 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Department, Employee } from '../../types';
+import type { Department } from '../../types';
 import { useAddDepartmentMember, useRemoveDepartmentMember } from '../../hooks/useDepartments';
-import { usePeopleQuery } from '../../hooks/useEmployees';
+import { useDepartmentMembersQuery } from '../../hooks/useEmployees';
 import EmptyState from '../../components/EmptyState';
 import ErrorAlert from '../../components/ErrorAlert';
-import PersonOptions from '../../components/PersonOptions';
+import PersonSelect from '../../components/PersonSelect';
 import QueryState from '../../components/QueryState';
 
 interface Props {
   department: Department;
-  people: Employee[];
 }
 
-const DepartmentMembers: React.FC<Props> = ({ department, people }) => {
+const DepartmentMembers: React.FC<Props> = ({ department }) => {
   const { t } = useTranslation();
-  const membersQuery = usePeopleQuery({ departmentId: department.id });
+  const membersQuery = useDepartmentMembersQuery(department.id);
   const members = membersQuery.data ?? [];
   const addMember = useAddDepartmentMember(department.id);
   const removeMember = useRemoveDepartmentMember(department.id);
@@ -53,16 +52,14 @@ const DepartmentMembers: React.FC<Props> = ({ department, people }) => {
         >
           <form className="row g-2 mb-3" onSubmit={handleAdd}>
             <div className="col-md-6">
-              <select
-                className="form-select"
+              <PersonSelect
                 aria-label={t('departments.person')}
+                placeholder={t('departments.choosePerson')}
+                exclude={members.map((m) => Number(m.id))}
                 value={userId}
                 onChange={(e) => setUserId(e.target.value)}
                 required
-              >
-                <option value="">{t('departments.choosePerson')}</option>
-                <PersonOptions people={people.filter((p) => !members.some((m) => m.id === p.id))} />
-              </select>
+              />
             </div>
             <div className="col-auto">
               <button className="btn btn-primary" disabled={busy || userId === ''}>

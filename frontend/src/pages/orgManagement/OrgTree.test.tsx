@@ -26,6 +26,7 @@ const node = (overrides: Partial<OrgUnitNode>): OrgUnitNode => ({
   description: null,
   parentId: null,
   managerUserId: null,
+  managerName: null,
   isActive: true,
   createdAt: '2025-01-01',
   updatedAt: '2025-01-01',
@@ -34,9 +35,9 @@ const node = (overrides: Partial<OrgUnitNode>): OrgUnitNode => ({
 });
 
 const beds = node({ id: 3, name: 'Beds', parentId: 2 });
-const ward = node({ id: 2, name: 'Ward', parentId: 1, managerUserId: 42, children: [beds] });
+const ward = node({ id: 2, name: 'Ward', parentId: 1, managerUserId: 42, managerName: 'Anna Rossi', children: [beds] });
 const hospital = node({ children: [ward] });
-const clinic = node({ id: 4, name: 'Clinic', isActive: false, managerUserId: 99 });
+const clinic = node({ id: 4, name: 'Clinic', isActive: false, managerUserId: 99, managerName: 'Gino Neri' });
 
 const onViewMembers = jest.fn();
 
@@ -63,7 +64,6 @@ beforeEach(() => {
     data: [
       { id: 42, firstName: 'Anna', lastName: 'Rossi', isActive: true },
       { id: 43, firstName: 'Bruno', lastName: 'Bianchi', isActive: true },
-      { id: 44, firstName: 'Carla', lastName: 'Verdi', isActive: false },
     ],
   });
   for (const call of [orgService.createUnit, orgService.updateUnit, orgService.deleteUnit]) {
@@ -84,8 +84,7 @@ describe('<OrgTree />', () => {
     expect(within(row('Ward')).getByText('Anna Rossi')).toBeInTheDocument();
     expect(row('Beds')).toBeInTheDocument();
     expect(within(row('Clinic')).getByText('inactive')).toBeInTheDocument();
-    // Someone the caller cannot list.
-    expect(within(row('Clinic')).getByText('#99')).toBeInTheDocument();
+    expect(within(row('Clinic')).getByText('Gino Neri')).toBeInTheDocument();
   });
 
   it('opens the members of a unit', async () => {
@@ -106,6 +105,7 @@ describe('<OrgTree />', () => {
     await userEvent.type(screen.getByLabelText('Description'), 'Intensive care');
     expect(screen.queryByLabelText('Active unit')).not.toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText('Parent unit'), 'Hospital');
+    await screen.findByRole('option', { name: 'Bruno Bianchi' });
     await userEvent.selectOptions(screen.getByLabelText('Manager'), 'Bruno Bianchi');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -165,8 +165,10 @@ describe('<OrgTree />', () => {
   it('offers active people as manager, and the current one even when it cannot be listed', async () => {
     await renderTree();
     await userEvent.click(within(row('Clinic')).getByRole('button', { name: 'Edit' }));
-    expect(optionsOf('Manager')).toEqual(['No manager', '#99', 'Anna Rossi', 'Bruno Bianchi']);
-    expect(screen.getByLabelText('Manager')).toHaveDisplayValue('#99');
+    await screen.findByRole('option', { name: 'Bruno Bianchi' });
+    expect(getEmployees).toHaveBeenCalledWith(expect.objectContaining({ isActive: 'true' }));
+    expect(optionsOf('Manager')).toEqual(['No manager', 'Gino Neri', 'Anna Rossi', 'Bruno Bianchi']);
+    expect(screen.getByLabelText('Manager')).toHaveDisplayValue('Gino Neri');
   });
 
   it('keeps the dialog open and shows why a save was refused', async () => {

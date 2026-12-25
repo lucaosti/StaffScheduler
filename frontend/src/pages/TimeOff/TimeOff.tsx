@@ -29,9 +29,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import DateRangeFields, { type DateRange } from '../../components/DateRangeFields';
 import DecisionButtons from '../../components/DecisionButtons';
-import PersonOptions from '../../components/PersonOptions';
+import PersonSelect from '../../components/PersonSelect';
 import QueryState from '../../components/QueryState';
-import { usePeopleQuery } from '../../hooks/useEmployees';
 import { useLeaveUsageQuery, useTimeOffQuery, useTimeOffMutations } from '../../hooks/useTimeOff';
 import type { CreateTimeOffBody } from '../../services/timeOffService';
 import type { LeaveYear, TimeOffRequest } from '../../types';
@@ -79,7 +78,6 @@ const TimeOff: React.FC = () => {
   const [approved, setApproved] = useState<TimeOffRequest | null>(null);
   const [withdrawing, setWithdrawing] = useState<TimeOffRequest | null>(null);
 
-  const people = usePeopleQuery({ enabled: canRecord });
   const [range, setRange] = useState<DateRange>({ startDate: todayIso(-30) });
   const mine = useTimeOffQuery({ ...(user?.id ? { userId: Number(user.id) } : {}), ...range });
   // Only asked for by someone who can act on it: a queue nobody may decide is
@@ -162,14 +160,12 @@ const TimeOff: React.FC = () => {
         {canRecord && (
           <div className="col-auto">
             <label className="form-label" htmlFor="timeoff-person">{t('timeOff.person')}</label>
-            <select
+            <PersonSelect
               id="timeoff-person"
-              className="form-select"
+              placeholder={t('timeOff.myself')}
+              exclude={[Number(user?.id)]}
               {...register('userId', { setValueAs: toId })}
-            >
-              <option value="">{t('timeOff.myself')}</option>
-              <PersonOptions people={(people.data ?? []).filter((p) => Number(p.id) !== Number(user?.id))} />
-            </select>
+            />
           </div>
         )}
         <div className="col-auto">

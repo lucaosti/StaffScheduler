@@ -13,9 +13,10 @@ import { createPolicyBody, policyKeysFor } from '@staff-scheduler/shared';
 import type { CreatePolicyInput, PolicyScope } from '../../services/policyService';
 import ErrorAlert from '../../components/ErrorAlert';
 import OrgUnitSelect from '../../components/OrgUnitSelect';
-import { useSchedulePageData } from '../../hooks/useSchedulePage';
+import { useSchedulesQuery } from '../../hooks/useSchedulePage';
 import { useShiftTemplatesQuery } from '../../hooks/useShiftTemplates';
 import { useSkillsQuery } from '../../hooks/useSkills';
+import { todayIso } from '../../utils/format';
 import { NUMBER_FIELDS, SCOPE_LABEL_KEYS } from './policyLabels';
 
 const EMPTY: Partial<CreatePolicyInput> = {
@@ -62,7 +63,8 @@ const NameSelect: React.FC<NameSelectProps> = ({ label, options, error, value, o
 
 const ScheduleSelect: React.FC<TargetProps> = (props) => {
   const { t } = useTranslation();
-  const { data, error } = useSchedulePageData().query;
+  // A rule for a schedule that is over would never apply.
+  const { data, error } = useSchedulesQuery({ startDate: todayIso() });
   return <NameSelect label={t('policies.list.scopes.schedule')} options={data?.schedules} error={error} {...props} />;
 };
 
