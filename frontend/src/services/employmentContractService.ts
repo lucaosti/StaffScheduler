@@ -30,6 +30,8 @@ export interface EmploymentContract {
   minHoursBetweenShifts: number | null;
   minConsecutiveDaysOff: number | null;
   minDaysOffPerPeriod: number | null;
+  /** People on it normally work at night. */
+  nightWork: boolean;
 }
 
 export interface ContractAssignment {

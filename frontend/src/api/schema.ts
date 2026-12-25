@@ -5316,7 +5316,7 @@ export interface paths {
                         scopeType: "global" | "org_unit" | "schedule" | "shift_template";
                         scopeId?: number | null;
                         /** @enum {string} */
-                        policyKey: "min_rest_hours" | "max_hours_week" | "max_average_hours_week" | "max_consecutive_days" | "required_break" | "manual_assignment_locked" | "skill_required";
+                        policyKey: "min_rest_hours" | "max_hours_week" | "max_average_hours_week" | "max_average_hours_night" | "max_consecutive_days" | "required_break" | "manual_assignment_locked" | "skill_required";
                         policyValue: {
                             [key: string]: unknown;
                         };
@@ -5645,7 +5645,7 @@ export interface paths {
                         scopeType?: "global" | "org_unit" | "schedule" | "shift_template";
                         scopeId?: number | null;
                         /** @enum {string} */
-                        policyKey?: "min_rest_hours" | "max_hours_week" | "max_average_hours_week" | "max_consecutive_days" | "required_break" | "manual_assignment_locked" | "skill_required";
+                        policyKey?: "min_rest_hours" | "max_hours_week" | "max_average_hours_week" | "max_average_hours_night" | "max_consecutive_days" | "required_break" | "manual_assignment_locked" | "skill_required";
                         policyValue?: {
                             [key: string]: unknown;
                         };
@@ -11735,6 +11735,7 @@ export interface paths {
                         minHoursBetweenShifts?: number | null;
                         minConsecutiveDaysOff?: number | null;
                         minDaysOffPerPeriod?: number | null;
+                        nightWork?: boolean;
                     };
                 };
             };
@@ -11814,6 +11815,7 @@ export interface paths {
                         minHoursBetweenShifts?: number | null;
                         minConsecutiveDaysOff?: number | null;
                         minDaysOffPerPeriod?: number | null;
+                        nightWork?: boolean;
                     };
                 };
             };

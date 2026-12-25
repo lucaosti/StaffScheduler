@@ -178,6 +178,23 @@ describe('findUnplaceable', () => {
     ]);
   });
 
+  it('holds each person to their own average, and reads as far as the longest needs (#1340)', async () => {
+    const averages = new Map([[2, [{ hours: 8, weeks: 4 }]]]);
+    resolve.mockImplementation(async (ids: number[]) => ({
+      limits: new Map(ids.map((id) => [id, { ...LIMITS, averageHours: averages.get(id) }])),
+      contracts: new Map(),
+    }));
+    const history = ['2026-04-06', '2026-04-08', '2026-04-10', '2026-04-13'];
+    const { db, callTo } = dbWith({
+      shifts: [MORNING],
+      work: [1, 2].flatMap((person) => history.map((date) => work(person, date, '08:00', '16:00'))),
+    });
+    expect(await findUnplaceable(db, [on(10), on(10, 2)])).toEqual([
+      expect.objectContaining({ userId: 2, violations: [expect.objectContaining({ code: 'MAX_AVERAGE_HOURS' })] }),
+    ]);
+    expect(callTo('the work people hold')[0]).toContain('DATE_SUB(?, INTERVAL 27 DAY)');
+  });
+
   it('refuses a shift that is gone, and still judges the others', async () => {
     const { db } = dbWith({ shifts: [MORNING] });
     const refusals = await findUnplaceable(db, [on(99), on(10)]);

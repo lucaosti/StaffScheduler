@@ -1135,6 +1135,8 @@ export const policyValues = {
   max_hours_week: policyHours,
   /** The average holds in any run of this many weeks. */
   max_average_hours_week: policyHours.extend({ weeks: z.number().int().positive().max(52) }),
+  /** The same for people who normally work at night, in hours a day over six days a week. */
+  max_average_hours_night: z.object({ hours: z.number().positive().max(24), weeks: z.number().int().positive().max(52) }),
   max_consecutive_days: z.object({ days: z.number().int().positive().max(31) }),
   /** A shift longer than `hours` has a break of at least `minutes`. */
   required_break: z.object({ hours: z.number().positive().max(24), minutes: breakMinutes.positive() }),
@@ -1150,6 +1152,7 @@ const WORKING_TIME_POLICY_KEYS: PolicyKey[] = [
   'min_rest_hours',
   'max_hours_week',
   'max_average_hours_week',
+  'max_average_hours_night',
   'max_consecutive_days',
   'required_break',
 ];
@@ -1495,6 +1498,8 @@ const contractLimitFields = {
    * measured against is unsatisfiable by construction.
    */
   minDaysOffPerPeriod: z.number().int().positive().max(7).nullable().optional(),
+  /** People on it normally work at night. */
+  nightWork: z.boolean().optional(),
 };
 
 export const createEmploymentContractBody = z.object({

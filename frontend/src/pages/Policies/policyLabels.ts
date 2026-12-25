@@ -26,6 +26,7 @@ export const NUMBER_FIELDS: Partial<Record<PolicyKey, Array<'hours' | 'days' | '
   min_rest_hours: ['hours'],
   max_hours_week: ['hours'],
   max_average_hours_week: ['hours', 'weeks'],
+  max_average_hours_night: ['hours', 'weeks'],
   max_consecutive_days: ['days'],
   required_break: ['hours', 'minutes'],
 };

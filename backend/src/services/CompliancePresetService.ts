@@ -46,14 +46,14 @@ export interface CompliancePresetDefinition {
  * means adding another entry here — the engine and the route are already
  * generic over the rule keys `ComplianceEngine` knows how to enforce
  * (`min_rest_hours`, `max_average_hours_week`, `max_consecutive_days`,
- * `required_break`).
+ * `required_break`, `max_average_hours_night`).
  */
 export const COMPLIANCE_PRESETS: Record<string, CompliancePresetDefinition> = {
   eu_basic_limits: {
     key: 'eu_basic_limits',
     name: 'EU basic limits',
     description:
-      'Four limits based on Directive 2003/88/EC. Night work is not checked, so this does not cover the directive.',
+      'Five limits based on Directive 2003/88/EC. They do not cover all of it: annual leave, for example, is set on each person.',
     rules: [
       {
         policyKey: 'min_rest_hours',
@@ -75,6 +75,12 @@ export const COMPLIANCE_PRESETS: Record<string, CompliancePresetDefinition> = {
         policyKey: 'required_break',
         policyValue: { hours: 6, minutes: 10 },
         description: 'A break in shifts longer than 6 hours (Art. 4). The directive sets no length: raise it to the one your national law requires.',
+      },
+      {
+        policyKey: 'max_average_hours_night',
+        policyValue: { hours: 8, weeks: 1 },
+        description:
+          'At most 8 hours a day on average for people whose contract says they normally work at night (Art. 8). The directive leaves the period to national law: raise it if yours allows more than a week.',
       },
     ],
   },

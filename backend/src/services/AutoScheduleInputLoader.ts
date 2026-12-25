@@ -493,7 +493,9 @@ export class AutoScheduleInputLoader {
     // live; another department's archived schedule counts either way, as its
     // drafts do.
     const predecessorId = await this.resolvePredecessorId(scheduleId, schedule);
-    const averageReach = averageReachDays([...workingTimeLimits.values()][0]?.averageHours);
+    const averageReach = averageReachDays(
+      [...workingTimeLimits.values()].flatMap((limits) => limits.averageHours ?? [])
+    );
     const reach = Math.max(BOUNDARY_DAYS, averageReach);
     const leaveByUser =
       averageReach > 0

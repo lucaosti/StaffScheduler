@@ -162,6 +162,18 @@ it('takes the average hours from every active policy, and from nothing else (#10
   expect((await resolve({ policies: policies.slice(2) })).averageHours).toBeUndefined();
 });
 
+it('adds the limit on night workers, six days a week, only where the contract says so (#1340)', async () => {
+  const policies = [
+    policy('max_average_hours_week', { hours: 48, weeks: 17 }),
+    policy('max_average_hours_night', { hours: 8, weeks: 4 }),
+  ];
+  const averages = async (night_work?: number) =>
+    (await resolve({ policies, contracts: night_work === undefined ? [] : [contract({ night_work })] })).averageHours;
+  expect(await averages(1)).toEqual([{ hours: 48, weeks: 17 }, { hours: 48, weeks: 4 }]);
+  expect(await averages(0)).toEqual([{ hours: 48, weeks: 17 }]);
+  expect(await averages()).toEqual([{ hours: 48, weeks: 17 }]);
+});
+
 it('takes the daily hours from the contract, the lowest when there are two (#1202)', async () => {
   const contracts = [contract({ max_hours_per_day: 10 }), contract({ max_hours_per_day: 8 }), contract({})];
   expect((await resolve({ contracts })).maxHoursPerDay).toBe(8);

@@ -38,7 +38,7 @@ describe('CompliancePresetService.apply', () => {
     expect(PolicyService.prototype.create).toHaveBeenCalledTimes(RULE_COUNT);
     expect(PolicyService.prototype.update).not.toHaveBeenCalled();
     const keys = (PolicyService.prototype.create as jest.Mock).mock.calls.map((c) => c[0].policyKey);
-    expect(keys.sort()).toEqual(['max_average_hours_week', 'max_consecutive_days', 'min_rest_hours', 'required_break']);
+    expect(keys.sort()).toEqual(['max_average_hours_night', 'max_average_hours_week', 'max_consecutive_days', 'min_rest_hours', 'required_break']);
     for (const call of (PolicyService.prototype.create as jest.Mock).mock.calls) {
       expect(call[0].imposedByUserId).toBe(7);
       expect(call[0].scopeType).toBe('global');

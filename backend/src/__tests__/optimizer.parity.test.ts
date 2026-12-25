@@ -2418,6 +2418,54 @@ describe('the average weekly hours bind both engines (#1054)', () => {
   });
 });
 
+describe('the limit on night workers binds both engines, and nobody else (#1340)', () => {
+  const NIGHT = { hours: 48, weeks: 1 };
+  const nights = [2, 3, 4, 5, 6].map((d) => ({
+    id: `n${d}`,
+    date: `2026-03-0${d}`,
+    start_time: '20:00',
+    end_time: '06:00',
+    min_staff: 1,
+    max_staff: 1,
+  }));
+  /** Five nights of ten hours: 50 h, over the 48 a night worker may do in a week. */
+  const problemFor = (nightWorker: boolean): OptimizationProblem => ({
+    shifts: nights,
+    employees: [
+      {
+        id: 'e1',
+        max_hours_per_week: 60,
+        max_consecutive_days: 6,
+        skills: [],
+        unavailable_dates: [],
+        average_hours: nightWorker ? [{ ...NIGHT, counted: {} }] : [],
+      },
+    ],
+    constraints: { min_hours_between_shifts: 8 },
+  });
+  const plan = (count: number) => nights.slice(0, count).map(({ id }) => ({ employeeId: 'e1', shiftId: id }));
+  const cases: Array<[string, boolean, number]> = [
+    ['a night worker stops at four nights', true, 4],
+    ['anyone else takes all five', false, 5],
+  ];
+
+  it('the validator accepts four nights and refuses the fifth to a night worker only', () => {
+    expect(findConstraintViolations(problemFor(true), plan(4))).toEqual([]);
+    expect(findConstraintViolations(problemFor(true), plan(5)).map((v) => v.rule)).toEqual(['average-hours']);
+    expect(findConstraintViolations(problemFor(false), plan(5))).toEqual([]);
+  });
+
+  it.each(cases)('greedy: %s', async (_name, nightWorker, count) => {
+    expect(await new ScheduleOptimizer().generateGreedySchedule(problemFor(nightWorker))).toHaveLength(count);
+  });
+
+  describeOrtools('CP-SAT', () => {
+    it.each(cases)('%s', (_name, nightWorker, count) => {
+      expect(runPython(problemFor(nightWorker))).toHaveLength(count);
+    });
+  });
+});
+
 /**
  * A policy can keep one person off one shift, whatever skills the shift itself
  * asks for (#1204). The first person listed is the barred one, so an engine
