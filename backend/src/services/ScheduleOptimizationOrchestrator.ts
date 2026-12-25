@@ -174,8 +174,7 @@ export class ScheduleOptimizationOrchestrator {
       `SELECT
         s.id, s.name, s.department_id, s.start_date, s.end_date,
         s.status, s.published_at, s.notes, s.created_at, s.updated_at,
-        d.name as department_name,
-        ${SCHEDULE_TOTALS_SQL}
+        d.name as department_name
       FROM schedules s
       LEFT JOIN departments d ON s.department_id = d.id
       WHERE s.id IN (
@@ -196,8 +195,6 @@ export class ScheduleOptimizationOrchestrator {
       endDate: row.end_date,
       status: row.status,
       publishedAt: row.published_at,
-      totalShifts: row.total_shifts || 0,
-      totalAssignments: row.total_assignments || 0,
       notes: row.notes,
       createdAt: row.created_at,
       updatedAt: row.updated_at
