@@ -1,5 +1,5 @@
 /**
- * Employment contract routes — `/api/employment-contracts`.
+ * Employment contract routes — `/employment-contracts`.
  *
  * WHY THESE EXIST RATHER THAN THE SERVICE BEING WIRED ONLY INTO THE OPTIMIZER.
  * The contract entity was introduced so working-time limits could be shared

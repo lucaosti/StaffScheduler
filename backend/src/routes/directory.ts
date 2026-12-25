@@ -1,14 +1,14 @@
 /**
  * User directory routes (F22).
  *
- *   GET   /api/directory/me                 own profile + custom fields
- *   GET   /api/directory/users/:id          another user's profile (manager)
- *   PUT   /api/directory/users/:id/fields   bulk upsert custom fields (manager)
- *   DELETE /api/directory/users/:id/fields/:key  remove a custom field
- *   GET   /api/directory/users/:id/vcard    vCard of one user (themselves or a manager)
- *   GET   /api/directory/vcard.vcf?ids=…    vCard archive for a list of users
- *   POST  /api/directory/import-vcard/preview  dry run: what import-vcard would do (user.manage)
- *   POST  /api/directory/import-vcard       vCard JSON import (user.manage)
+ *   GET   /directory/me                 own profile + custom fields
+ *   GET   /directory/users/:id          another user's profile (manager)
+ *   PUT   /directory/users/:id/fields   bulk upsert custom fields (manager)
+ *   DELETE /directory/users/:id/fields/:key  remove a custom field
+ *   GET   /directory/users/:id/vcard    vCard of one user (themselves or a manager)
+ *   GET   /directory/vcard.vcf?ids=…    vCard archive for a list of users
+ *   POST  /directory/import-vcard/preview  dry run: what import-vcard would do (user.manage)
+ *   POST  /directory/import-vcard       vCard JSON import (user.manage)
  *
  * @author Luca Ostinelli
  */

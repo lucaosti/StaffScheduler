@@ -1,13 +1,13 @@
 /**
- * User routes — `/api/users`, the administrative account surface.
+ * User routes — `/users`, the administrative account surface.
  *
- * WHY THIS EXISTS ALONGSIDE `/api/employees`, WHICH RETURNS THE SAME ROWS. The
- * two are the same data behind different authority. `/api/employees` is the
+ * WHY THIS EXISTS ALONGSIDE `/employees`, WHICH RETURNS THE SAME ROWS. The
+ * two are the same data behind different authority. `/employees` is the
  * workforce view a scheduling manager reaches with `employee.read`. This router
  * is the administrative view: account lifecycle, activation, role assignment.
  * Merging them would mean one permission gate for two genuinely different
  * capabilities, and the narrower one would have to become the wider one.
- * `/api/employees` can still create accounts and set roles (`employee.manage`),
+ * `/employees` can still create accounts and set roles (`employee.manage`),
  * so both routers hold every account write to `UserAuthorityService` — an
  * earlier version of this comment claimed it could not, and the rule guarding
  * only this router was bypassed through the other one (#809).

@@ -1,9 +1,9 @@
 /**
  * Module Routes
  *
- * GET  /api/modules           — list all modules (admin)
- * GET  /api/modules/enabled   — codes of the modules that are on
- * PUT  /api/modules/:code     — enable / disable a module (admin)
+ * GET  /modules           — list all modules (admin)
+ * GET  /modules/enabled   — codes of the modules that are on
+ * PUT  /modules/:code     — enable / disable a module (admin)
  *
  * @author Luca Ostinelli
  */

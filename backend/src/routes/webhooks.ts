@@ -1,11 +1,11 @@
 /**
  * Outbound webhook subscription routes (#315).
  *
- *   GET    /api/webhooks                       list the subscriptions
- *   POST   /api/webhooks                       create one — returns the raw HMAC secret once
- *   PUT    /api/webhooks/:id                   update url/eventTypes/isActive
- *   DELETE /api/webhooks/:id                   delete
- *   GET    /api/webhooks/:id/deliveries        delivery log (?limit=)
+ *   GET    /webhooks                       list the subscriptions
+ *   POST   /webhooks                       create one — returns the raw HMAC secret once
+ *   PUT    /webhooks/:id                   update url/eventTypes/isActive
+ *   DELETE /webhooks/:id                   delete
+ *   GET    /webhooks/:id/deliveries        delivery log (?limit=)
  *
  * Gated on `settings.manage`: a webhook subscription is organization-wide
  * configuration, the same tier as module toggles and system settings, not a

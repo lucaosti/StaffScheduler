@@ -1,5 +1,5 @@
 /**
- * SSO (OIDC) login flow — `/api/v1/auth/sso/*`.
+ * SSO (OIDC) login flow — `/auth/sso/*`.
  *
  * Split out of `routes/auth.ts`, which had grown past ~600 lines mixing the
  * password-login session flow with this one. Mounted at the SAME `/auth`
@@ -75,7 +75,7 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
    * Providers an unauthenticated login page may offer — name and id only,
    * never the client secret.
    *
-   * @route GET /api/auth/sso/providers
+   * @route GET /auth/sso/providers
    */
   router.get('/sso/providers', async (_req: Request, res: Response) => {
     res.json({ success: true, data: await ssoProviders.listPublic() });
@@ -88,7 +88,7 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
    * httpOnly cookie rather than server-side session state — this
    * application has none.
    *
-   * @route GET /api/auth/sso/:id/login
+   * @route GET /auth/sso/:id/login
    */
   router.get('/sso/:id/login', validateParams(idParam), async (_req: Request, res: Response) => {
     const provider = await ssoProviders.getForSignIn(res.locals.params.id);
@@ -114,7 +114,7 @@ export const createSsoAuthRouter = (pool: Pool): Router => {
    * the user's browser here), not an XHR/fetch call, so success and
    * failure both redirect to the frontend rather than returning JSON.
    *
-   * @route GET /api/auth/sso/:id/callback
+   * @route GET /auth/sso/:id/callback
    */
   router.get('/sso/:id/callback', validateParams(idParam), validateQuery(ssoCallbackQuery), async (req: Request, res: Response) => {
     const providerId = res.locals.params.id as number;

@@ -1,5 +1,5 @@
 /**
- * SSO provider configuration — `/api/sso/providers`.
+ * SSO provider configuration — `/sso/providers`.
  *
  * Gated on `settings.manage`: an identity-provider registration is a
  * system-level security setting (it decides who may authenticate as whom),

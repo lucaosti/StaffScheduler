@@ -3,12 +3,12 @@
  *
  * Exposes the multi-step approval workflow engine via REST.
  *
- * GET    /api/approval-workflows            — list all workflows
- * POST   /api/approval-workflows            — create a workflow
- * GET    /api/approval-workflows/:type      — get workflow by change type
- * PUT    /api/approval-workflows/:id        — update a workflow
- * DELETE /api/approval-workflows/:id        — delete a workflow
- * POST   /api/approval-workflows/escalate   — run an escalation check now
+ * GET    /approval-workflows            — list all workflows
+ * POST   /approval-workflows            — create a workflow
+ * GET    /approval-workflows/:type      — get workflow by change type
+ * PUT    /approval-workflows/:id        — update a workflow
+ * DELETE /approval-workflows/:id        — delete a workflow
+ * POST   /approval-workflows/escalate   — run an escalation check now
  *
  * @author Luca Ostinelli
  */

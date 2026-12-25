@@ -40,7 +40,7 @@ const ATTENTION_WINDOW_DAYS = 14;
 
 /**
  * Cap on the item lists inside the attention shortlist — this is a glance, not
- * a report; /api/reports and /api/shifts are where the full picture lives.
+ * a report; /reports and /shifts are where the full picture lives.
  */
 const MAX_ATTENTION_ITEMS = 20;
 

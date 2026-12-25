@@ -1,13 +1,13 @@
 /**
  * User preferences routes (F07).
  *
- *   GET  /api/preferences/me          read own
- *   PUT  /api/preferences/me          upsert own
- *   GET  /api/preferences/me/limits   working-time limits that apply to the caller today
- *   GET  /api/preferences/me/shifts   weekdays and times of day the caller prefers or avoids
- *   PUT  /api/preferences/me/shifts   replace them
- *   GET  /api/preferences/:userId     read another, with the limits that apply today (manager)
- *   PUT  /api/preferences/:userId     upsert another (manager)
+ *   GET  /preferences/me          read own
+ *   PUT  /preferences/me          upsert own
+ *   GET  /preferences/me/limits   working-time limits that apply to the caller today
+ *   GET  /preferences/me/shifts   weekdays and times of day the caller prefers or avoids
+ *   PUT  /preferences/me/shifts   replace them
+ *   GET  /preferences/:userId     read another, with the limits that apply today (manager)
+ *   PUT  /preferences/:userId     upsert another (manager)
  *
  * @author Luca Ostinelli
  */

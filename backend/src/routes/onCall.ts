@@ -1,15 +1,15 @@
 /**
  * On-call routes (F21).
  *
- *   GET    /api/on-call/periods              list (filters)
- *   POST   /api/on-call/periods              create  (manager)
- *   GET    /api/on-call/periods/:id          read
- *   PUT    /api/on-call/periods/:id          update  (manager)
- *   DELETE /api/on-call/periods/:id          delete  (manager)
- *   GET    /api/on-call/periods/:id/assignments
- *   POST   /api/on-call/periods/:id/assign   manager assigns user
- *   DELETE /api/on-call/periods/:id/assign/:userId
- *   GET    /api/on-call/me                   own on-call schedule
+ *   GET    /on-call/periods              list (filters)
+ *   POST   /on-call/periods              create  (manager)
+ *   GET    /on-call/periods/:id          read
+ *   PUT    /on-call/periods/:id          update  (manager)
+ *   DELETE /on-call/periods/:id          delete  (manager)
+ *   GET    /on-call/periods/:id/assignments
+ *   POST   /on-call/periods/:id/assign   manager assigns user
+ *   DELETE /on-call/periods/:id/assign/:userId
+ *   GET    /on-call/me                   own on-call schedule
  *
  * @author Luca Ostinelli
  */

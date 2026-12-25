@@ -1,5 +1,5 @@
 /**
- * Assignment routes — `/api/assignments`: who works which shift, and the
+ * Assignment routes — `/assignments`: who works which shift, and the
  * status transitions on that relationship.
  *
  * WHY THE LIST ENDPOINT REFUSES LARGE UNPAGINATED RESULTS RATHER THAN

@@ -1,7 +1,7 @@
 /**
  * Server-Sent Events stream (F18).
  *
- *   GET /api/events/stream     authenticated; long-lived response
+ *   GET /events/stream     authenticated; long-lived response
  *
  * `useLiveUpdates` in the web client reads it. An event says only that something
  * changed; the client then asks the API, which checks what the person may see.
