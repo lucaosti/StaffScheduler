@@ -354,7 +354,7 @@ const Schedule: React.FC = () => {
 
       {filter.canRead && viewMode === 'month' && (
         <QueryState
-          isLoading={false}
+          isLoading={monthQuery.isLoading}
           isError={monthQuery.isError}
           error={monthQuery.error}
           onRetry={monthQuery.refetch}
