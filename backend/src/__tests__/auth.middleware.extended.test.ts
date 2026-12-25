@@ -66,6 +66,7 @@ describe('authenticate — infrastructure failure answers 503 (#968)', () => {
     ['PROTOCOL_CONNECTION_LOST', { code: 'PROTOCOL_CONNECTION_LOST', fatal: true }],
     ['ETIMEDOUT', { code: 'ETIMEDOUT' }],
     ['ER_CON_COUNT_ERROR', { code: 'ER_CON_COUNT_ERROR', errno: 1040 }],
+    ['POOL_ENQUEUELIMIT (full queue, #1360)', { code: 'POOL_ENQUEUELIMIT' }],
   ])('answers 503 SERVICE_UNAVAILABLE with Retry-After when loading the user fails with %s', async (_name, props) => {
     (UserService.prototype.getUserById as jest.Mock) = jest
       .fn()
