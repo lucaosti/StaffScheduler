@@ -123,7 +123,7 @@ arrived without `{success, error.code}` (an nginx HTML 502, an empty body);
 cores and the peak memory of each component (backend replicas, solver, MySQL,
 Redis, nginx, k6) from samples taken every 5 s: a component near its limit
 while the others are idle is the bottleneck, and k6 near its own means the
-measurement is of the harness. `statements.tsv` has the 30 SQL statements that
+measurement is of the harness. `statements.tsv` has the 40 SQL statements that
 cost MySQL the most time during the load, from `performance_schema`.
 
 **Generation** (`generate.csv`) is measured end to end, enqueue to `completed`,
