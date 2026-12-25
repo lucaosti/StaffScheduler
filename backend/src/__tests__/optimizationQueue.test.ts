@@ -202,6 +202,18 @@ describe('getOptimizationStatus', () => {
     expect(status!.result?.assignmentsCreated).toBe(3);
   });
 
+  // #1362: the job is read before its state, so it can end between the two.
+  it.each([
+    ['completed', { returnvalue: { assignmentsCreated: 3 } }, { state: 'completed', result: { assignmentsCreated: 3 } }],
+    ['failed', { failedReason: 'no solver' }, { state: 'failed', failedReason: 'no solver' }],
+  ])('reads a job again that %s after its data was read', async (state, outcome, expected) => {
+    const q = load();
+    const job = { id: 'schedule-5', getState: jest.fn().mockResolvedValue(state) };
+    queueGetJob.mockResolvedValueOnce(job).mockResolvedValue({ ...job, ...outcome });
+
+    await expect(q.getOptimizationStatus(5)).resolves.toMatchObject(expected);
+  });
+
   it('defaults progress to 0 and state to unknown when the job reports neither', async () => {
     const q = load();
     queueGetJob.mockResolvedValue({
