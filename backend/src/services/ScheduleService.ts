@@ -22,7 +22,7 @@
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type { GenerationResult, ScheduleWithShifts } from '@staff-scheduler/shared';
 import { commit, usingConnection, withTransaction } from '../utils/transaction';
-import { ACTIVE_ASSIGNMENT, assertNotCut, inClause, limitOffsetClause, liveShift, UNPAGINATED_LIMIT } from '../utils/sql';
+import { ACTIVE_ASSIGNMENT, assertNotCut, inClause, limitOffsetClause, liveShift, SCHEDULE_TOTALS_SQL, UNPAGINATED_LIMIT } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
 import {
   Schedule,
@@ -149,14 +149,10 @@ export class ScheduleService {
         s.previous_schedule_id,
         d.name as department_name,
         d.org_unit_id as department_org_unit_id,
-        COUNT(DISTINCT sh.id) as total_shifts,
-        COUNT(DISTINCT sa.id) as total_assignments
+        ${SCHEDULE_TOTALS_SQL}
       FROM schedules s
       LEFT JOIN departments d ON s.department_id = d.id
-      LEFT JOIN shifts sh ON s.id = sh.schedule_id AND ${liveShift('sh')}
-      LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
-      WHERE s.id = ?
-      GROUP BY s.id`,
+      WHERE s.id = ?`,
       [id]
     );
 
@@ -197,12 +193,9 @@ export class ScheduleService {
         s.status, s.published_at, s.notes, s.created_at, s.updated_at,
         s.previous_schedule_id,
         d.name as department_name,
-        COUNT(DISTINCT sh.id) as total_shifts,
-        COUNT(DISTINCT sa.id) as total_assignments
+        ${SCHEDULE_TOTALS_SQL}
       FROM schedules s
       LEFT JOIN departments d ON s.department_id = d.id
-      LEFT JOIN shifts sh ON s.id = sh.schedule_id AND ${liveShift('sh')}
-      LEFT JOIN shift_assignments sa ON sh.id = sa.shift_id AND ${ACTIVE_ASSIGNMENT}
     `;
 
     const conditions: string[] = [];
@@ -220,7 +213,7 @@ export class ScheduleService {
     if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
     // `s.id` breaks start-date ties, so a page boundary never repeats or
     // skips a schedule.
-    query += ' GROUP BY s.id ORDER BY s.start_date DESC, s.id DESC';
+    query += ' ORDER BY s.start_date DESC, s.id DESC';
     query += ` ${pagination ? limitOffsetClause(pagination) : UNPAGINATED_LIMIT}`;
 
     const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);
@@ -252,7 +245,7 @@ export class ScheduleService {
     orgUnitIds?: number[];
     draftUnitIds?: number[];
   }): Promise<number> {
-    let query = `SELECT COUNT(DISTINCT s.id) AS total FROM schedules s LEFT JOIN departments d ON s.department_id = d.id`;
+    let query = `SELECT COUNT(*) AS total FROM schedules s LEFT JOIN departments d ON s.department_id = d.id`;
     const conditions: string[] = [];
     const params: SqlParam[] = [];
 

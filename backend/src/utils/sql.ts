@@ -200,7 +200,7 @@ export const ABSENT_SQL = `EXISTS (
  */
 export const SHIFT_OVERLAP_SQL = `(
   -- Sargable pre-filter: no shift exceeds 24h, so only the adjacent days can
-  -- overlap. Keeps idx_date usable ahead of the exact test below.
+  -- overlap. Keeps the index on the date usable ahead of the exact test below.
   s.date BETWEEN DATE_SUB(?, INTERVAL 1 DAY) AND DATE_ADD(?, INTERVAL 1 DAY)
   -- Half-open overlap in absolute time, overnight-aware on both sides.
   AND TIMESTAMP(s.date, s.start_time) < ?
@@ -217,6 +217,18 @@ export const SHIFT_OVERLAP_SQL = `(
 export const ACTIVE_ASSIGNMENT = "sa.status IN ('pending', 'confirmed', 'completed')";
 export const WORKED_ASSIGNMENT = "sa.status IN ('confirmed', 'completed')";
 
+/**
+ * People on a shift aliased `s`. A subquery and not a join with GROUP BY, so
+ * that a list counts for the rows of its page alone, not for the whole history.
+ */
+export const ASSIGNED_STAFF_SQL =
+  `(SELECT COUNT(*) FROM shift_assignments sa WHERE sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT})`;
+
+/** Live shifts of a schedule aliased `s`, and the people on them. A subquery for the same reason. */
+export const SCHEDULE_TOTALS_SQL = `
+  (SELECT COUNT(*) FROM shifts sh WHERE sh.schedule_id = s.id AND ${liveShift('sh')}) AS total_shifts,
+  (SELECT COUNT(*) FROM shifts sh JOIN shift_assignments sa ON sa.shift_id = sh.id
+    WHERE sh.schedule_id = s.id AND ${liveShift('sh')} AND ${ACTIVE_ASSIGNMENT}) AS total_assignments`;
+
 /** Whether the shift `s` still has fewer people than it needs. */
-export const SHORT_OF_PEOPLE_SQL = `s.min_staff > (
-            SELECT COUNT(*) FROM shift_assignments sa WHERE sa.shift_id = s.id AND ${ACTIVE_ASSIGNMENT})`;
+export const SHORT_OF_PEOPLE_SQL = `s.min_staff > ${ASSIGNED_STAFF_SQL}`;
