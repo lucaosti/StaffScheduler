@@ -8,9 +8,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApprovalWorkflow, ApproverScope } from '../../services/approvalWorkflowService';
-import { usePeopleQuery } from '../../hooks/useEmployees';
 import { useRolesAndPermissionsQuery } from '../../hooks/useRbac';
-import { personName } from '../../utils/personName';
 
 export const SCOPE_LABEL_KEYS: Record<ApproverScope, string> = {
   policy_owner: 'admin.approvalWorkflows.scopes.policyOwner',
@@ -31,7 +29,6 @@ interface Props {
 const WorkflowTable: React.FC<Props> = ({ workflows, onEdit, onDelete }) => {
   const { t } = useTranslation();
   const [expandedId, setExpandedId] = useState<number | null>(null);
-  const people = usePeopleQuery().data ?? [];
   const roles = useRolesAndPermissionsQuery().data?.roles ?? [];
   const roleName = (id: number) => roles.find((role) => role.id === id)?.name ?? `#${id}`;
 
@@ -97,7 +94,7 @@ const WorkflowTable: React.FC<Props> = ({ workflows, onEdit, onDelete }) => {
                             <li key={s.id}>
                               <span className="badge bg-secondary me-2">{t(SCOPE_LABEL_KEYS[s.approverScope])}</span>
                               {s.approverRoleId != null && <span className="me-2 text-muted">{t('admin.approvalWorkflows.rolePrefix', { name: roleName(s.approverRoleId) })}</span>}
-                              {s.approverUserId != null && <span className="me-2 text-muted">{t('admin.approvalWorkflows.userPrefix', { name: personName(people, s.approverUserId) })}</span>}
+                              {s.approverUserId != null && <span className="me-2 text-muted">{t('admin.approvalWorkflows.userPrefix', { name: s.approverName ?? `#${s.approverUserId}` })}</span>}
                               {s.approverPermissionCode && (
                                 <span className="me-2 text-muted">{t(`permissions.${s.approverPermissionCode}`, s.approverPermissionCode)}</span>
                               )}

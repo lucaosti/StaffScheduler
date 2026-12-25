@@ -407,6 +407,7 @@ export const orgUnitSchema = z.object({
   description: z.string().nullable(),
   parentId: z.number().int().nullable(),
   managerUserId: z.number().int().nullable(),
+  managerName: z.string().nullable(),
   isActive: z.boolean(),
   createdAt: timestamp,
   updatedAt: timestamp,
@@ -531,6 +532,8 @@ export const replanProposalSchema = z.object({
     keptCommitments: z.number().int(),
     totalShifts: z.number().int(),
   }),
+  /** Who the payload names; only a schedule's list of proposals has it. */
+  people: z.array(z.object({ id: z.number().int(), name: z.string() })).optional(),
   decidedBy: z.number().int().nullable(),
   decisionReason: z.string().nullable(),
   createdAt: z.string(),

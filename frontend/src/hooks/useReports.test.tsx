@@ -1,9 +1,8 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useRangeReportsQuery, useReportSchedulesQuery, useFairnessQuery } from './useReports';
+import { useRangeReportsQuery, useFairnessQuery } from './useReports';
 import { costByDepartment, fairnessReport, hoursWorked } from '../services/reportsService';
-import { getSchedules } from '../services/scheduleService';
 
 jest.mock('../services/reportsService', () => ({
   __esModule: true,
@@ -11,7 +10,6 @@ jest.mock('../services/reportsService', () => ({
   costByDepartment: jest.fn(),
   fairnessReport: jest.fn(),
 }));
-jest.mock('../services/scheduleService', () => ({ __esModule: true, getSchedules: jest.fn() }));
 
 const makeWrapper = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -47,15 +45,6 @@ describe('useRangeReportsQuery', () => {
     });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual({ hours: [], cost: [] });
-  });
-});
-
-describe('useReportSchedulesQuery', () => {
-  it('returns schedules, defaulting to empty', async () => {
-    (getSchedules as jest.Mock).mockResolvedValue({ success: false });
-    const { result } = renderHook(() => useReportSchedulesQuery(), { wrapper: makeWrapper() });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data).toEqual([]);
   });
 });
 

@@ -15,7 +15,7 @@ jest.mock('../../hooks/useOrg', () => ({
   useOrgUnitsQuery: () => ({ data: { units: [{ id: 4, name: 'Ward A', isActive: true }] } }),
 }));
 const mockSchedules = jest.fn();
-jest.mock('../../hooks/useSchedulePage', () => ({ useSchedulePageData: () => ({ query: mockSchedules() }) }));
+jest.mock('../../hooks/useSchedulePage', () => ({ useSchedulesQuery: () => mockSchedules() }));
 jest.mock('../../hooks/useShiftTemplates', () => ({
   useShiftTemplatesQuery: () => ({ data: [{ id: 6, name: 'Night' }] }),
 }));

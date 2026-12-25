@@ -9,6 +9,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { todayIso } from '../src/utils/format';
 import { adminPage, managerPage } from './helpers';
+import { chooseDepartment } from './planning';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Nothing here depends on the engine');
 
@@ -64,7 +65,7 @@ test('a public holiday added by the administrator is seen by planners', async ({
   await expect(planner.getByRole('button', { name: 'Add holiday' })).toHaveCount(0);
 
   await planner.goto('/schedule');
-  await planner.locator('select', { hasText: 'All departments' }).selectOption(department);
+  await chooseDepartment(planner, department);
   await expect(planner.getByRole('columnheader').filter({ hasText: holiday })).toBeVisible();
   await planner.getByRole('button', { name: /month/i }).click();
   await expect(planner.getByRole('cell').filter({ hasText: holiday })).toBeVisible();

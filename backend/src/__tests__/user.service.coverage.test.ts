@@ -218,7 +218,7 @@ describe('UserService.countUsers', () => {
     const svc = new UserService(pool);
     await svc.countUsers({ search: 'alice' });
     const sql = execute.mock.calls[0][0] as string;
-    expect(sql).toMatch(/first_name LIKE/);
+    expect(sql).toContain("CONCAT(u.first_name, ' ', u.last_name) LIKE ?");
   });
 
   it('returns 0 when result row is missing total', async () => {

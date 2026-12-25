@@ -14,8 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
 import ErrorAlert from '../../components/ErrorAlert';
 import Modal from '../../components/Modal';
-import PersonOptions from '../../components/PersonOptions';
-import { usePeopleQuery } from '../../hooks/useEmployees';
+import PersonSelect from '../../components/PersonSelect';
 import { useAuth } from '../../contexts/AuthContext';
 import type { AttendanceRecord } from '../../types';
 import type { AttendanceCorrection } from '../../services/attendanceService';
@@ -47,7 +46,6 @@ const toMoment = (input: string, recorded: Moment): string =>
 const RecordModal: React.FC<Props> = ({ record, isSaving, error, onClose, onSubmit }) => {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const people = usePeopleQuery({ enabled: !record });
   const { register, handleSubmit } = useForm({
     defaultValues: {
       userId: record ? String(record.userId) : '',
@@ -69,14 +67,17 @@ const RecordModal: React.FC<Props> = ({ record, isSaving, error, onClose, onSubm
     <Modal title={t(record ? 'attendance.correctTitle' : 'attendance.addRecord')} onClose={onClose} busy={isSaving}>
       <form onSubmit={submit}>
         <div className="modal-body">
-          {Boolean(error || people.error) && <ErrorAlert error={error || people.error} />}
+          {Boolean(error) && <ErrorAlert error={error} />}
           {!record && (
             <div className="mb-3">
               <label htmlFor="record-person" className="form-label">{t('attendance.person')}</label>
-              <select id="record-person" className="form-select" required {...register('userId')}>
-                <option value="">{t('departments.choosePerson')}</option>
-                <PersonOptions people={(people.data ?? []).filter((p) => Number(p.id) !== Number(user?.id))} />
-              </select>
+              <PersonSelect
+                id="record-person"
+                placeholder={t('departments.choosePerson')}
+                exclude={[Number(user?.id)]}
+                required
+                {...register('userId')}
+              />
             </div>
           )}
           <div className="mb-3">

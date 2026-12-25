@@ -14,7 +14,6 @@ import type { Department, OrgUnit } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { can } from '../../utils/permissions';
 import { useDeleteDepartment, useDepartmentsQuery } from '../../hooks/useDepartments';
-import { usePeopleQuery } from '../../hooks/useEmployees';
 import { ApiError } from '../../services/apiUtils';
 import ConfirmModal from '../../components/ConfirmModal';
 import EmptyState from '../../components/EmptyState';
@@ -42,8 +41,6 @@ const DepartmentsTab: React.FC<Props> = ({ units }) => {
 
   const departmentsQuery = useDepartmentsQuery();
   const departments = (departmentsQuery.data ?? []).filter((d) => d.isActive);
-  const peopleQuery = usePeopleQuery();
-  const people = peopleQuery.data ?? [];
   const deleteDepartment = useDeleteDepartment();
 
   const [editing, setEditing] = useState<Department | typeof NEW_DEPARTMENT | null>(null);
@@ -54,7 +51,7 @@ const DepartmentsTab: React.FC<Props> = ({ units }) => {
 
   return (
     <QueryState
-      isLoading={departmentsQuery.isLoading || peopleQuery.isLoading}
+      isLoading={departmentsQuery.isLoading}
       isError={departmentsQuery.isError}
       error={departmentsQuery.error}
       onRetry={departmentsQuery.refetch}
@@ -135,12 +132,11 @@ const DepartmentsTab: React.FC<Props> = ({ units }) => {
         </div>
       </div>
 
-      {staffing && <DepartmentMembers key={staffing.id} department={staffing} people={people} />}
+      {staffing && <DepartmentMembers key={staffing.id} department={staffing} />}
       {editing && (
         <DepartmentModal
           department={editing === NEW_DEPARTMENT ? undefined : editing}
           units={units}
-          people={people}
           onClose={() => setEditing(null)}
         />
       )}

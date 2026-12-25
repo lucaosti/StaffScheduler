@@ -11,7 +11,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useReplanReview, type ReplanDecision } from '../../hooks/useSchedulePage';
-import type { Employee, ReplanProposal, Shift, ShiftAssignment } from '../../types';
+import type { ReplanProposal, Shift, ShiftAssignment } from '../../types';
 import Modal from '../../components/Modal';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
@@ -19,7 +19,6 @@ import { formatDate, formatTime, toLocalDateString } from '../../utils/format';
 
 interface Props {
   scheduleId: string | number;
-  employees: Employee[];
   isDeciding: boolean;
   decideError: string | null;
   onDecide: (decision: ReplanDecision) => void;
@@ -43,7 +42,6 @@ const compare = (planned: Placement[], current: ShiftAssignment[]) => {
 
 const ReplanReviewModal: React.FC<Props> = ({
   scheduleId,
-  employees,
   isDeciding,
   decideError,
   onDecide,
@@ -64,7 +62,7 @@ const ReplanReviewModal: React.FC<Props> = ({
   };
   const names = new Map<number, string | undefined>([
     ...(data?.assignments ?? []).map((a): [number, string | undefined] => [a.userId, a.userName]),
-    ...employees.map((e): [number, string] => [Number(e.id), `${e.firstName} ${e.lastName}`]),
+    ...(proposal?.people ?? []).map(({ id, name }): [number, string] => [id, name]),
   ]);
 
   const describe = ({ shiftId, userId }: Placement) => {

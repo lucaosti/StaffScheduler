@@ -1,26 +1,15 @@
 /**
  * Server-state hooks for the Schedule page (TanStack Query).
  *
- * WHY ONE COMPOSITE QUERY FOR THE LISTS
- * -------------------------------------
- * The page needs three independent lists (schedules, employees, departments).
- * They render as one screen and always load as a unit, so they are fetched
- * together: the page has a single loading/error state, and one invalidation
- * key refreshes the bundle. A failure of the critical `schedules`
- * call throws so the page shows an error; the other lists degrade to empty.
- *
- * WHY SHIFTS ARE A SEPARATE QUERY PER VISIBLE SCHEDULE (#844, #946)
- * ----------------------------------------------------------------
- * The lists query used to fetch the assignments of `schedules[0]` only, so a
- * week whose shifts belonged to any other schedule rendered as unstaffed, and
- * every shift there is, so each week listed them all. Shifts, with the people
- * on them, now follow what is on screen: every schedule whose date range
- * overlaps the visible range is loaded, each under its own key, so moving to
- * another week fetches only the schedules not already cached. The per-schedule
- * endpoint (`GET /schedules/:id/shifts`, `schedule.read`) is used rather than the
- * date-filtered `GET /assignments`, which requires `assignment.manage` — a
+ * WHY SHIFTS ARE A SEPARATE QUERY PER SCHEDULE (#844, #946)
+ * ---------------------------------------------------------
+ * Shifts, with the people on them, follow what is on screen: each schedule the
+ * page asks for is loaded under its own key, so moving to another week fetches
+ * only the schedules not already cached. The per-schedule endpoint
+ * (`GET /schedules/:id/shifts`, `schedule.read`) is used rather than the
+ * date-filtered `GET /assignments`, which requires `assignment.manage`, a
  * permission many readers of this page do not hold. The keys sit under
- * `schedulePageKey`, so the page's `reload` refreshes them too.
+ * `schedulePageKey`, so `useReloadSchedules` refreshes them too.
  *
  * WHY THE MUTATIONS LIVE HERE (#844)
  * ----------------------------------
@@ -37,23 +26,14 @@
  */
 
 import { useEffect } from 'react';
-import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
-import type { Schedule as ScheduleType, ScheduleWithShifts, Employee } from '../types';
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
+import type { Schedule as ScheduleType, ScheduleWithShifts } from '../types';
 import * as scheduleService from '../services/scheduleService';
+import type { ScheduleFilters } from '../services/scheduleService';
 import type { CreateShiftsFromTemplateRequest } from '@staff-scheduler/shared';
-import * as employeeService from '../services/employeeService';
 import * as shiftService from '../services/shiftService';
 import * as assignmentService from '../services/assignmentService';
-import * as departmentService from '../services/departmentService';
-import type { Department } from '../services/departmentService';
 import { ApiError } from '../services/apiUtils';
-import { toLocalDateString } from '../utils/format';
-
-interface SchedulePageData {
-  schedules: ScheduleType[];
-  employees: Employee[];
-  departments: Department[];
-}
 
 export const schedulePageKey = ['schedule-page'] as const;
 
@@ -73,35 +53,24 @@ export const invalidateScheduleDependents = (queryClient: QueryClient) =>
     predicate: (query) => SCHEDULE_DEPENDENT_KEYS.has(String(query.queryKey[0])),
   });
 
-const fetchSchedulePageData = async (): Promise<SchedulePageData> => {
-  const [schedulesResponse, employeesResponse, departmentsResponse] =
-    await Promise.all([
-      scheduleService.getSchedules(),
-      employeeService.getEmployees({}),
-      departmentService.getDepartments(),
-    ]);
+/** The schedules matching the filters, and how many match when `page` asks for a part of them. */
+export function useSchedulesQuery(filters: ScheduleFilters, enabled = true) {
+  return useQuery({
+    queryKey: [...schedulePageKey, 'schedules', filters] as const,
+    queryFn: async () => {
+      const { data = [], meta } = await ensureSuccess(scheduleService.getSchedules(filters));
+      return { schedules: data, total: meta?.total ?? data.length };
+    },
+    enabled,
+    // Turning a page keeps the last one on screen until the next arrives.
+    placeholderData: filters.page ? keepPreviousData : undefined,
+  });
+}
 
-  if (!schedulesResponse.success || !schedulesResponse.data) {
-    throw new Error('Failed to load schedules');
-  }
-  return {
-    schedules: schedulesResponse.data,
-    employees: employeesResponse.success && employeesResponse.data ? employeesResponse.data : [],
-    departments:
-      departmentsResponse.success && departmentsResponse.data ? departmentsResponse.data : [],
-  };
-};
-
-/** Loads the Schedule page's lists; `reload` refreshes them and the visible shifts. */
-export function useSchedulePageData() {
+/** Reads again the schedules and shifts on screen. */
+export function useReloadSchedules() {
   const queryClient = useQueryClient();
-  const query = useQuery({ queryKey: schedulePageKey, queryFn: fetchSchedulePageData });
-
-  const reload = async () => {
-    await queryClient.invalidateQueries({ queryKey: schedulePageKey });
-  };
-
-  return { query, reload };
+  return () => queryClient.invalidateQueries({ queryKey: schedulePageKey });
 }
 
 export type ScheduleShift = ScheduleWithShifts['shifts'][number];
@@ -119,17 +88,10 @@ const combineShifts = (results: UseQueryResult<ScheduleShift[]>[]) => ({
   error: results.find((r) => r.error)?.error,
 });
 
-/** The shifts, with the people on them, of every schedule overlapping `[range.startDate, range.endDate]`. */
-export function useScheduleShifts(
-  schedules: ScheduleType[],
-  range: { startDate: string; endDate: string }
-) {
-  // Calendar days as `YYYY-MM-DD`, which compare correctly as strings.
-  const visible = schedules.filter(
-    (s) => toLocalDateString(s.startDate) <= range.endDate && toLocalDateString(s.endDate) >= range.startDate
-  );
+/** The shifts, with the people on them, of the schedules given. */
+export function useScheduleShifts(schedules: ScheduleType[]) {
   return useQueries({
-    queries: visible.map((s) => ({
+    queries: schedules.map((s) => ({
       queryKey: [...schedulePageKey, 'shifts', s.id] as const,
       queryFn: () => fetchScheduleShifts(s.id),
     })),

@@ -103,6 +103,10 @@ export const inClause = (ids: Array<number | string>): string => {
   return safe.join(',');
 };
 
+/** First and last name of the person a column refers to; null when it refers to nobody. */
+export const personNameSql = (column: string): string =>
+  `(SELECT CONCAT(p.first_name, ' ', p.last_name) FROM users p WHERE p.id = ${column})`;
+
 /** Rows per page when a caller names none, and the most a page may hold. */
 export const PAGE_SIZE_DEFAULT = 25;
 export const PAGE_SIZE_MAX = 200;

@@ -101,6 +101,8 @@ export interface ApprovalStep {
   approverScope: ApproverScope;
   approverRoleId: number | null;
   approverUserId: number | null;
+  /** Set when the step is read with its workflow. */
+  approverName?: string | null;
   /** Required when approverScope === 'responsibility_rule'. */
   approverPermissionCode: string | null;
   autoApproveForOwner: boolean;

@@ -80,6 +80,36 @@ describe('<Reports />', () => {
     expect(asked).toMatch(/departmentId=7&start=\d{4}-\d\d-01&end=/);
   });
 
+  it('offers the schedules of one department at a time when there are many (#1351)', async () => {
+    const asked: string[] = [];
+    server.use(
+      reply('/departments', Array.from({ length: 21 }, (_, i) => ({ id: i + 1, name: `Ward ${i + 1}` }))),
+      http.get(`${API_URL}/schedules`, ({ request }) => {
+        asked.push(new URL(request.url).search);
+        return HttpResponse.json({ success: true, data: [{ id: 4, name: 'May' }] });
+      })
+    );
+    render(<Reports />);
+    const department = await screen.findByLabelText('Filter by department');
+    const schedule = screen.getByLabelText('Select schedule for fairness report');
+    expect(schedule).toBeDisabled();
+    expect(asked).toEqual([]);
+
+    await userEvent.selectOptions(department, 'Ward 7');
+    expect(await within(schedule).findByRole('option', { name: 'May' })).toBeInTheDocument();
+    expect(asked).toEqual(['?departmentId=7']);
+  });
+
+  it('says so when the schedules are refused', async () => {
+    server.use(
+      http.get(`${API_URL}/schedules`, () =>
+        HttpResponse.json({ success: false, error: { code: 'FORBIDDEN', message: 'Not allowed' } }, { status: 403 })
+      )
+    );
+    render(<Reports />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed');
+  });
+
   it('says which section could not be read, and leaves the others', async () => {
     server.use(
       http.get(`${API_URL}/reports/attendance-anomalies`, () =>

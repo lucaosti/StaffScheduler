@@ -94,6 +94,7 @@ describe('<OrgManagement />', () => {
         {
           id: 50,
           userId: 2,
+          userName: 'Ada Lovelace',
           requestedBy: 1,
           fromOrgUnitId: 10,
           toOrgUnitId: 10,
@@ -105,7 +106,7 @@ describe('<OrgManagement />', () => {
     );
     mockListMembers.mockResolvedValue(
       ok([
-        { id: 1, userId: 2, orgUnitId: 10, isPrimary: false, roleInUnit: 'member', assignedAt: 'x' },
+        { id: 1, userId: 2, userName: 'Ada Lovelace', orgUnitId: 10, isPrimary: false, roleInUnit: 'member', assignedAt: 'x' },
       ])
     );
 
@@ -204,6 +205,7 @@ describe('<OrgManagement />', () => {
     await userEvent.click(screen.getAllByRole('button', { name: /^members$/i })[0]);
     await userEvent.selectOptions(screen.getByRole('combobox'), '10');
     expect(await screen.findByRole('cell', { name: 'Ada Lovelace' })).toBeInTheDocument();
+    await screen.findByRole('option', { name: 'Grace Hopper' });
     await userEvent.selectOptions(screen.getByLabelText('Person'), 'Grace Hopper');
     await userEvent.click(screen.getByRole('button', { name: /add member/i }));
     expect(mockAddMember).toHaveBeenCalledWith(10, 3, false);
@@ -222,6 +224,7 @@ describe('<OrgManagement />', () => {
     const requestBtn = screen.getByRole('button', { name: /request loan/i });
 
     expect(screen.getByRole('cell', { name: 'Ada Lovelace' })).toBeInTheDocument();
+    await screen.findByRole('option', { name: 'Ada Lovelace' });
     await userEvent.selectOptions(screen.getByLabelText('Person'), 'Ada Lovelace');
     await userEvent.selectOptions(screen.getByLabelText('Lending unit'), 'ER');
     await userEvent.selectOptions(screen.getByLabelText('Borrowing unit'), 'Surgery');

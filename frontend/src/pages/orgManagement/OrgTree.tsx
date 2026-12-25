@@ -8,8 +8,6 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { OrgUnit, OrgUnitNode } from '../../services/orgService';
 import { useDeleteUnit } from '../../hooks/useOrg';
-import { usePeopleQuery } from '../../hooks/useEmployees';
-import { personName } from '../../utils/personName';
 import ConfirmModal from '../../components/ConfirmModal';
 import EmptyState from '../../components/EmptyState';
 import ErrorAlert from '../../components/ErrorAlert';
@@ -27,8 +25,6 @@ interface Props {
 
 const OrgTree: React.FC<Props> = ({ units, tree, canAdmin, onViewMembers }) => {
   const { t } = useTranslation();
-  const peopleQuery = usePeopleQuery();
-  const people = peopleQuery.data ?? [];
   const deleteUnit = useDeleteUnit();
   const [editing, setEditing] = useState<OrgUnitNode | typeof NEW_UNIT | null>(null);
   const [deleting, setDeleting] = useState<OrgUnitNode | null>(null);
@@ -42,7 +38,7 @@ const OrgTree: React.FC<Props> = ({ units, tree, canAdmin, onViewMembers }) => {
             {n.name}
           </span>
         </td>
-        <td>{n.managerUserId === null ? '-' : personName(people, n.managerUserId)}</td>
+        <td>{n.managerName ?? '-'}</td>
         <td>
           <span className={`badge ${n.isActive ? 'bg-success' : 'bg-secondary'}`}>
             {n.isActive ? t('orgTree.active') : t('orgTree.inactive')}
@@ -54,11 +50,7 @@ const OrgTree: React.FC<Props> = ({ units, tree, canAdmin, onViewMembers }) => {
           </button>
           {canAdmin && (
             <>
-              <button
-                className="btn btn-sm btn-outline-primary me-1"
-                onClick={() => setEditing(n)}
-                disabled={peopleQuery.isLoading}
-              >
+              <button className="btn btn-sm btn-outline-primary me-1" onClick={() => setEditing(n)}>
                 {t('common.edit')}
               </button>
               <button
@@ -81,7 +73,7 @@ const OrgTree: React.FC<Props> = ({ units, tree, canAdmin, onViewMembers }) => {
         {deleteUnit.isError && <ErrorAlert error={deleteUnit.error} />}
         {canAdmin && (
           <div className="text-end mb-3">
-            <button className="btn btn-primary" onClick={() => setEditing(NEW_UNIT)} disabled={peopleQuery.isLoading}>
+            <button className="btn btn-primary" onClick={() => setEditing(NEW_UNIT)}>
               <i className="bi bi-plus-lg me-2" aria-hidden="true" />
               {t('orgTree.newUnit')}
             </button>
@@ -113,7 +105,6 @@ const OrgTree: React.FC<Props> = ({ units, tree, canAdmin, onViewMembers }) => {
         <UnitModal
           unit={editing === NEW_UNIT ? undefined : editing}
           units={units}
-          people={people}
           onClose={() => setEditing(null)}
         />
       )}

@@ -12,16 +12,15 @@ import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createOrgUnitBody, updateOrgUnitBody } from '@staff-scheduler/shared';
-import type { Employee, OrgUnit } from '../../types';
+import type { OrgUnit } from '../../types';
 import type { OrgUnitNode, UnitInput } from '../../services/orgService';
 import { useSaveUnit } from '../../hooks/useOrg';
 import FormModal from '../../components/FormModal';
-import PersonOptions from '../../components/PersonOptions';
+import PersonSelect from '../../components/PersonSelect';
 
 interface Props {
   unit?: OrgUnitNode;
   units: OrgUnit[];
-  people: Employee[];
   onClose: () => void;
 }
 
@@ -32,7 +31,7 @@ const branchIds = (node: OrgUnitNode): number[] => [node.id, ...node.children.fl
 
 const toId = (value: string | number | null) => (value === '' || value === null ? null : Number(value));
 
-const UnitModal: React.FC<Props> = ({ unit, units, people, onClose }) => {
+const UnitModal: React.FC<Props> = ({ unit, units, onClose }) => {
   const { t } = useTranslation();
   const save = useSaveUnit(unit?.id);
   const {
@@ -87,10 +86,12 @@ const UnitModal: React.FC<Props> = ({ unit, units, people, onClose }) => {
       </div>
       <div className="mb-3">
         <label htmlFor="unit-manager" className="form-label">{t('orgTree.columns.manager')}</label>
-        <select id="unit-manager" className="form-select" {...register('managerUserId', { setValueAs: toId })}>
-          <option value="">{t('orgTree.noManager')}</option>
-          <PersonOptions people={people} current={unit?.managerUserId} />
-        </select>
+        <PersonSelect
+          id="unit-manager"
+          placeholder={t('orgTree.noManager')}
+          current={unit?.managerUserId ? { id: unit.managerUserId, name: unit.managerName } : undefined}
+          {...register('managerUserId', { setValueAs: toId })}
+        />
       </div>
       {unit && (
         <div className="form-check mb-3">

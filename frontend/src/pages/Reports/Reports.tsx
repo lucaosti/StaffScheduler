@@ -22,14 +22,15 @@ import ExportCsvLink from '../../components/ExportCsvLink';
 import { errorMessage } from '../../utils/notify';
 import QueryState from '../../components/QueryState';
 import ErrorAlert from '../../components/ErrorAlert';
+import DepartmentFilter from '../../components/DepartmentFilter';
 import ControlReports from './ControlReports';
 import {
   useRangeReportsQuery,
-  useReportSchedulesQuery,
   useFairnessQuery,
   useReloadReports,
 } from '../../hooks/useReports';
-
+import { useDepartmentFilter } from '../../hooks/useDepartments';
+import { useSchedulesQuery } from '../../hooks/useSchedulePage';
 
 const Reports: React.FC = () => {
   const { t } = useTranslation();
@@ -39,9 +40,11 @@ const Reports: React.FC = () => {
   const [selectedScheduleId, setSelectedScheduleId] = useState<number | null>(null);
 
   // Server state via TanStack Query: the range pair refetches when start/end
-  // change; schedules load once; the fairness report is gated on a selection.
+  // change; the fairness report is gated on a selection.
   const rangeQuery = useRangeReportsQuery(start, end);
-  const schedulesQuery = useReportSchedulesQuery();
+  const filter = useDepartmentFilter();
+  const schedulesQuery = useSchedulesQuery({ departmentId: filter.departmentId }, filter.canRead);
+  const schedulesFailed = [filter.query, schedulesQuery].find((query) => query.isError);
   const fairnessQuery = useFairnessQuery(selectedScheduleId);
 
   const hours = rangeQuery.data?.hours ?? [];
@@ -49,7 +52,7 @@ const Reports: React.FC = () => {
   const loading = rangeQuery.isLoading || rangeQuery.isFetching;
   const error = rangeQuery.isError ? errorMessage(rangeQuery.error, t('reports.loadFailed')) : null;
 
-  const schedules = schedulesQuery.data ?? [];
+  const schedules = schedulesQuery.data?.schedules ?? [];
   const fairness = fairnessQuery.data ?? null;
 
   // Explicit "reload" from the form submit; the queries already react to
@@ -221,8 +224,16 @@ const Reports: React.FC = () => {
       <div className="card">
         <div className="card-header d-flex align-items-center gap-3">
           <span className="fw-semibold">{t('reports.fairness.title')}</span>
+          {filter.hasMany && (
+            <DepartmentFilter
+              filter={filter}
+              onChange={() => setSelectedScheduleId(null)}
+              className="form-select form-select-sm w-auto"
+            />
+          )}
           <select
             className="form-select form-select-sm w-auto"
+            disabled={!filter.canRead}
             value={selectedScheduleId ?? ''}
             onChange={(e) =>
               setSelectedScheduleId(e.target.value ? Number(e.target.value) : null)
@@ -246,6 +257,7 @@ const Reports: React.FC = () => {
           )}
         </div>
 
+        {schedulesFailed && <ErrorAlert error={schedulesFailed.error} onRetry={schedulesFailed.refetch} />}
         {selectedScheduleId === null ? (
           <div className="card-body text-muted">
             {t('reports.fairness.selectPrompt')}

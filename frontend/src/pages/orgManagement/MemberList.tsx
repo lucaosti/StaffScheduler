@@ -7,16 +7,13 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { OrgUnit, UserOrgUnit } from '../../services/orgService';
-import type { Employee } from '../../types';
-import { personName } from '../../utils/personName';
 import EmptyState from '../../components/EmptyState';
-import PersonOptions from '../../components/PersonOptions';
+import PersonSelect from '../../components/PersonSelect';
 
 interface Props {
   units: OrgUnit[];
   selectedUnitId: number | null;
   members: UserOrgUnit[];
-  people: Employee[];
   busy: boolean;
   canManage: boolean;
   memberForm: { userId: string; isPrimary: boolean };
@@ -31,7 +28,6 @@ const MemberList: React.FC<Props> = ({
   units,
   selectedUnitId,
   members,
-  people,
   busy,
   canManage,
   memberForm,
@@ -69,16 +65,14 @@ const MemberList: React.FC<Props> = ({
           {canManage && (
             <form className="row g-2 mb-3" onSubmit={onAddMember}>
               <div className="col-md-3">
-                <select
-                  className="form-select"
+                <PersonSelect
                   aria-label={t('departments.person')}
+                  placeholder={t('departments.choosePerson')}
+                  exclude={members.map((m) => m.userId)}
                   value={memberForm.userId}
                   onChange={(e) => onMemberFormChange({ ...memberForm, userId: e.target.value })}
                   required
-                >
-                  <option value="">{t('departments.choosePerson')}</option>
-                  <PersonOptions people={people.filter((p) => !members.some((m) => m.userId === Number(p.id)))} />
-                </select>
+                />
               </div>
               <div className="col-md-3 d-flex align-items-center">
                 <div className="form-check">
@@ -123,7 +117,7 @@ const MemberList: React.FC<Props> = ({
               <tbody>
                 {members.map((m) => (
                   <tr key={m.id}>
-                    <td>{personName(people, m.userId)}</td>
+                    <td>{m.userName}</td>
                     <td>
                       {m.isPrimary ? (
                         <span className="badge bg-primary">{t('memberList.primaryBadge')}</span>

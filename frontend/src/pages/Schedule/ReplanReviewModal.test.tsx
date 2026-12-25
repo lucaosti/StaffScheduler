@@ -7,7 +7,7 @@
 
 import { fireEvent, render, screen, within } from '../../test-utils/renderWithClient';
 import ReplanReviewModal from './ReplanReviewModal';
-import type { Employee, ReplanProposal } from '../../types';
+import type { ReplanProposal } from '../../types';
 
 const mockGetReplanProposals = jest.fn();
 const mockGetShifts = jest.fn();
@@ -39,23 +39,21 @@ const proposal = (overrides: Partial<ReplanProposal> = {}): ReplanProposal => ({
     keptCommitments: 1,
     totalShifts: 2,
   },
+  people: [
+    { id: 1, name: 'Ada Lovelace' },
+    { id: 2, name: 'Grace Hopper' },
+  ],
   decidedBy: null,
   decisionReason: null,
   createdAt: '2026-03-01T00:00:00Z',
   ...overrides,
 });
 
-const employees = [
-  { id: 1, firstName: 'Ada', lastName: 'Lovelace' },
-  { id: 2, firstName: 'Grace', lastName: 'Hopper' },
-] as Employee[];
-
 const onDecide = jest.fn();
 const renderModal = (decideError: string | null = null) =>
   render(
     <ReplanReviewModal
       scheduleId={5}
-      employees={employees}
       isDeciding={false}
       decideError={decideError}
       onDecide={onDecide}
@@ -81,7 +79,7 @@ beforeEach(() => {
   mockGetAssignments.mockResolvedValue(
     ok([
       { id: 1, shiftId: 100, userId: 2, userName: 'Grace Hopper', status: 'confirmed' },
-      // Nobody in the employee list: the name comes from the assignment.
+      // Not in the plan: the name comes from the assignment.
       { id: 2, shiftId: 101, userId: 3, userName: 'Alan Turing', status: 'pending' },
       { id: 3, shiftId: 101, userId: 1, userName: 'Ada Lovelace', status: 'cancelled' },
       { id: 4, shiftId: 101, userId: 4, userName: 'Mary Shelley', status: 'completed' },

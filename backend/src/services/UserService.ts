@@ -44,6 +44,9 @@ import { invalidateAuthContext } from './cacheStore';
 const MANAGED_BY = `u.id IN (SELECT mud.user_id FROM user_departments mud
   JOIN departments md ON md.id = mud.department_id WHERE md.manager_id = ?)`;
 
+/** The name as one text, so that "First Last" typed whole finds its person. */
+const MATCHES_SEARCH = "(CONCAT(u.first_name, ' ', u.last_name) LIKE ? OR u.email LIKE ? OR u.employee_id LIKE ?)";
+
 type Actor = Pick<User, 'id' | 'permissions'>;
 
 export class UserService {
@@ -260,9 +263,9 @@ export class UserService {
       params.push(filters.isActive ? 1 : 0);
     }
     if (filters?.search) {
-      conditions.push('(u.first_name LIKE ? OR u.last_name LIKE ? OR u.email LIKE ? OR u.employee_id LIKE ?)');
+      conditions.push(MATCHES_SEARCH);
       const searchPattern = `%${filters.search}%`;
-      params.push(searchPattern, searchPattern, searchPattern, searchPattern);
+      params.push(searchPattern, searchPattern, searchPattern);
     }
     if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
     // `u.id` breaks name ties: without a total order MySQL may return the
@@ -331,9 +334,9 @@ export class UserService {
       params.push(filters.isActive ? 1 : 0);
     }
     if (filters?.search) {
-      conditions.push('(u.first_name LIKE ? OR u.last_name LIKE ? OR u.email LIKE ? OR u.employee_id LIKE ?)');
+      conditions.push(MATCHES_SEARCH);
       const searchPattern = `%${filters.search}%`;
-      params.push(searchPattern, searchPattern, searchPattern, searchPattern);
+      params.push(searchPattern, searchPattern, searchPattern);
     }
     if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
     const [rows] = await this.pool.execute<RowDataPacket[]>(query, params);

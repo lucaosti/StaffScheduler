@@ -17,6 +17,7 @@
 
 import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { commit, usingConnection } from '../utils/transaction';
+import { personNameSql } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
 import { ApprovalChangeType, ApprovalWorkflow, ApprovalStep, ApproverScope, CreateApprovalWorkflowRequest } from '../types';
 
@@ -29,6 +30,7 @@ export class ApprovalWorkflowService {
          w.id, w.change_type, w.description, w.created_at, w.updated_at,
          s.id AS step_id, s.workflow_id AS step_workflow_id, s.step_order,
          s.approver_scope, s.approver_role_id, s.approver_user_id, s.approver_permission_code,
+         ${personNameSql('s.approver_user_id')} AS approver_name,
          s.auto_approve_for_owner, s.escalate_after_hours
        FROM approval_workflows w
        LEFT JOIN approval_steps s ON s.workflow_id = w.id
@@ -55,6 +57,7 @@ export class ApprovalWorkflowService {
           approverScope: row.approver_scope as ApproverScope,
           approverRoleId: row.approver_role_id ?? null,
           approverUserId: row.approver_user_id ?? null,
+          approverName: row.approver_name ?? null,
           approverPermissionCode: row.approver_permission_code ?? null,
           autoApproveForOwner: Boolean(row.auto_approve_for_owner),
           escalateAfterHours: row.escalate_after_hours ?? null,
@@ -188,7 +191,8 @@ export class ApprovalWorkflowService {
   private async hydrateWorkflow(w: any): Promise<ApprovalWorkflow> {
     const [stepRows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT id, workflow_id, step_order, approver_scope, approver_role_id,
-              approver_user_id, approver_permission_code, auto_approve_for_owner, escalate_after_hours
+              approver_user_id, ${personNameSql('approval_steps.approver_user_id')} AS approver_name,
+              approver_permission_code, auto_approve_for_owner, escalate_after_hours
          FROM approval_steps WHERE workflow_id = ? ORDER BY step_order ASC`,
       [w.id]
     );
@@ -199,6 +203,7 @@ export class ApprovalWorkflowService {
       approverScope: s.approver_scope as ApproverScope,
       approverRoleId: s.approver_role_id ?? null,
       approverUserId: s.approver_user_id ?? null,
+      approverName: s.approver_name ?? null,
       approverPermissionCode: s.approver_permission_code ?? null,
       autoApproveForOwner: Boolean(s.auto_approve_for_owner),
       escalateAfterHours: s.escalate_after_hours ?? null,

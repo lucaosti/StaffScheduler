@@ -8476,3 +8476,81 @@ describe('employee self-service (#1034)', () => {
     expect((await send('post', `/time-off/${leave.body.data.id}/cancel`)).status).toBe(409);
   });
 });
+
+/** A page must not need a list of everybody to show a name or to find a person. */
+describe('a large organization (#1351)', () => {
+  const people: number[] = [];
+  let unit: number;
+  let schedule: number;
+
+  const insert = async (sql: string, params: unknown[]): Promise<number> =>
+    (await admin.query<mysql.ResultSetHeader>(sql, params))[0].insertId;
+  const get = async (path: string) => {
+    const res = await request(app).get(`/api/v1${path}`).set('Cookie', await authCookie());
+    expect(res.status).toBe(200);
+    return res.body;
+  };
+
+  beforeAll(async () => {
+    for (const last of ['Lovelace', 'Byron']) {
+      people.push(await insert(
+        "INSERT INTO users (email, password_hash, first_name, last_name, is_active) VALUES (?, 'x', 'Augusta', ?, 1)",
+        [`large-${last}@example.com`, last]
+      ));
+    }
+    const [manager, member] = people;
+    unit = await insert('INSERT INTO org_units (name, manager_user_id, is_active) VALUES (?, ?, 1)', ['Large unit', manager]);
+    await insert('INSERT INTO user_org_units (user_id, org_unit_id, is_primary) VALUES (?, ?, 1)', [member, unit]);
+    await insert(
+      `INSERT INTO employee_loans (user_id, from_org_unit_id, to_org_unit_id, start_date, end_date, status)
+       VALUES (?, ?, ?, CURDATE(), CURDATE(), 'cancelled')`,
+      [member, unit, orgUnitId]
+    );
+    await insert(
+      `INSERT INTO approval_steps (workflow_id, step_order, approver_scope, approver_user_id)
+       SELECT id, 9, 'company_user', ? FROM approval_workflows WHERE change_type = 'TimeOff.Request'`,
+      [manager]
+    );
+    schedule = await insert(
+      `INSERT INTO schedules (name, start_date, end_date, department_id, status, created_by)
+       VALUES ('Large schedule', '2032-01-01', '2032-01-07', ?, 'published', ?)`,
+      [departmentId, userId]
+    );
+    await insert(
+      `INSERT INTO schedule_replan_proposals (schedule_id, proposed_by, status, engine, payload)
+       VALUES (?, ?, 'pending', 'greedy', ?)`,
+      [schedule, userId, JSON.stringify({
+        assignments: [{ shiftId: 1, userId: manager }],
+        brokenCommitments: [{ shiftId: 1, userId: member }],
+        keptCommitments: 0,
+        totalShifts: 1,
+      })]
+    );
+  });
+  afterAll(() => admin.query('DELETE FROM approval_steps WHERE step_order = 9'));
+
+  it('finds a person by the whole name, in the page and in its total', async () => {
+    const { data, meta } = await get('/employees?search=augusta%20love&page=1&pageSize=5');
+    expect(data.map((person: { id: number }) => person.id)).toEqual([people[0]]);
+    expect(meta.total).toBe(1);
+  });
+
+  it('names people in the row that refers to them', async () => {
+    expect((await get(`/org/units/${unit}`)).data.managerName).toBe('Augusta Lovelace');
+    expect((await get('/org/units')).data).toContainEqual(expect.objectContaining({ id: unit, managerName: 'Augusta Lovelace' }));
+    expect((await get('/org/units')).data).toContainEqual(expect.objectContaining({ managerUserId: null, managerName: null }));
+    expect((await get(`/org/units/${unit}/members`)).data).toEqual([expect.objectContaining({ userName: 'Augusta Byron' })]);
+    expect((await get(`/org/loans?userId=${people[1]}`)).data).toEqual([expect.objectContaining({ userName: 'Augusta Byron' })]);
+    const steps = (await get('/approval-workflows')).data.flatMap((workflow: { steps: unknown[] }) => workflow.steps);
+    expect(steps).toContainEqual(expect.objectContaining({ approverUserId: people[0], approverName: 'Augusta Lovelace' }));
+  });
+
+  it('names everybody in a re-plan proposal, also who is not assigned yet', async () => {
+    const [proposal] = (await get(`/schedules/${schedule}/replan-proposals`)).data;
+    expect(proposal.people).toHaveLength(2);
+    expect(proposal.people).toEqual(expect.arrayContaining([
+      { id: people[0], name: 'Augusta Lovelace' },
+      { id: people[1], name: 'Augusta Byron' },
+    ]));
+  });
+});

@@ -153,13 +153,20 @@ export class ReplanProposalService {
     return mapProposal(rows[0]);
   }
 
-  /** Proposals for a schedule, newest first. */
+  /** Proposals for a schedule, newest first, with the names of the people in them. */
   async listForSchedule(scheduleId: number): Promise<ReplanProposal[]> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       'SELECT * FROM schedule_replan_proposals WHERE schedule_id = ? ORDER BY id DESC',
       [scheduleId]
     );
-    return rows.map(mapProposal);
+    const proposals = rows.map(mapProposal);
+    const ids = [...new Set(proposals.flatMap(({ payload }) =>
+      [...payload.assignments, ...payload.brokenCommitments].map(({ userId }) => userId)))];
+    if (ids.length === 0) return proposals;
+    const [people] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT id, CONCAT(first_name, ' ', last_name) AS name FROM users WHERE id IN (${inClause(ids)})`
+    );
+    return proposals.map((proposal) => ({ ...proposal, people: people as Array<{ id: number; name: string }> }));
   }
 
   async reject(id: number, decidedBy: number, reason?: string | null): Promise<ReplanProposal> {

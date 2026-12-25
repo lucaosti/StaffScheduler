@@ -10,6 +10,7 @@
 
 import { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../utils/transaction';
+import { personNameSql } from '../utils/sql';
 import { ConflictError, NotFoundError } from '../errors';
 import { logger } from '../config/logger';
 import { AuditLogService } from './AuditLogService';
@@ -21,6 +22,7 @@ interface OrgUnit {
   description: string | null;
   parentId: number | null;
   managerUserId: number | null;
+  managerName: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -33,6 +35,7 @@ interface OrgUnitNode extends OrgUnit {
 interface UserOrgUnit {
   id: number;
   userId: number;
+  userName: string;
   orgUnitId: number;
   isPrimary: boolean;
   assignedAt: string;
@@ -82,6 +85,9 @@ interface UpdateOrgUnitInput {
   isActive?: boolean;
 }
 
+const UNIT_COLUMNS = `org_units.*, ${personNameSql('org_units.manager_user_id')} AS manager_name`;
+const MEMBERSHIP_COLUMNS = `user_org_units.*, ${personNameSql('user_org_units.user_id')} AS user_name`;
+
 // Module-level 60-second TTL cache for the org unit tree.
 let _treeCache: { data: OrgUnitNode[]; expiresAt: number } | null = null;
 
@@ -91,6 +97,7 @@ const mapUnit = (row: RowDataPacket): OrgUnit => ({
   description: (row.description as string | null) ?? null,
   parentId: (row.parent_id as number | null) ?? null,
   managerUserId: (row.manager_user_id as number | null) ?? null,
+  managerName: (row.manager_name as string | null) ?? null,
   isActive: Boolean(row.is_active),
   createdAt: row.created_at as string,
   updatedAt: row.updated_at as string,
@@ -99,6 +106,7 @@ const mapUnit = (row: RowDataPacket): OrgUnit => ({
 const mapMembership = (row: RowDataPacket): UserOrgUnit => ({
   id: row.id as number,
   userId: row.user_id as number,
+  userName: row.user_name as string,
   orgUnitId: row.org_unit_id as number,
   isPrimary: Boolean(row.is_primary),
   assignedAt: row.assigned_at as string,
@@ -114,14 +122,14 @@ export class OrgUnitService {
 
   async list(): Promise<OrgUnit[]> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM org_units ORDER BY parent_id IS NULL DESC, name ASC`
+      `SELECT ${UNIT_COLUMNS} FROM org_units ORDER BY parent_id IS NULL DESC, name ASC`
     );
     return rows.map(mapUnit);
   }
 
   async getById(id: number): Promise<OrgUnit | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM org_units WHERE id = ? LIMIT 1`,
+      `SELECT ${UNIT_COLUMNS} FROM org_units WHERE id = ? LIMIT 1`,
       [id]
     );
     return rows.length === 0 ? null : mapUnit(rows[0]);
@@ -269,7 +277,7 @@ export class OrgUnitService {
 
   async listMembers(orgUnitId: number): Promise<UserOrgUnit[]> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM user_org_units WHERE org_unit_id = ? ORDER BY is_primary DESC, user_id ASC`,
+      `SELECT ${MEMBERSHIP_COLUMNS} FROM user_org_units WHERE org_unit_id = ? ORDER BY is_primary DESC, user_id ASC`,
       [orgUnitId]
     );
     return rows.map(mapMembership);
@@ -277,7 +285,7 @@ export class OrgUnitService {
 
   async listForUser(userId: number): Promise<UserOrgUnit[]> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM user_org_units WHERE user_id = ? ORDER BY is_primary DESC`,
+      `SELECT ${MEMBERSHIP_COLUMNS} FROM user_org_units WHERE user_id = ? ORDER BY is_primary DESC`,
       [userId]
     );
     return rows.map(mapMembership);
@@ -285,9 +293,9 @@ export class OrgUnitService {
 
   async getPrimaryUnitForUser(userId: number): Promise<OrgUnit | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT ou.*
-         FROM org_units ou
-         JOIN user_org_units uou ON uou.org_unit_id = ou.id
+      `SELECT ${UNIT_COLUMNS}
+         FROM org_units
+         JOIN user_org_units uou ON uou.org_unit_id = org_units.id
         WHERE uou.user_id = ? AND uou.is_primary = 1
         LIMIT 1`,
       [userId]
@@ -459,7 +467,7 @@ export class OrgUnitService {
       );
     });
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT * FROM user_org_units WHERE user_id = ? AND org_unit_id = ? LIMIT 1`,
+      `SELECT ${MEMBERSHIP_COLUMNS} FROM user_org_units WHERE user_id = ? AND org_unit_id = ? LIMIT 1`,
       [userId, orgUnitId]
     );
     if (rows.length === 0) throw new NotFoundError('Membership not found after insert');

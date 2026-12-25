@@ -11,10 +11,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { createEmployeePairingBody } from '@staff-scheduler/shared';
 import type { CreatePairingBody } from '../../services/pairingService';
 import { usePairingMutations } from '../../hooks/usePairings';
-import { usePeopleQuery } from '../../hooks/useEmployees';
-import ErrorAlert from '../../components/ErrorAlert';
 import FormModal from '../../components/FormModal';
-import PersonOptions from '../../components/PersonOptions';
+import PersonSelect from '../../components/PersonSelect';
 
 export const PAIRING_KINDS = ['apart', 'requires'] as const;
 
@@ -22,7 +20,6 @@ const toId = (value: string | number | undefined) => (value ? Number(value) : un
 
 const PairingModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const { t } = useTranslation();
-  const people = usePeopleQuery();
   const { create } = usePairingMutations();
   const {
     register,
@@ -35,14 +32,13 @@ const PairingModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const personSelect = (field: 'userId' | 'otherUserId', exclude?: number) => (
     <div className="mb-3">
       <label htmlFor={`pairing-${field}`} className="form-label">{t(`admin.pairings.${field}`)}</label>
-      <select
+      <PersonSelect
         id={`pairing-${field}`}
         className={`form-select${errors[field] ? ' is-invalid' : ''}`}
+        placeholder={t('departments.choosePerson')}
+        exclude={[exclude]}
         {...register(field, { setValueAs: toId })}
-      >
-        <option value="">{t('departments.choosePerson')}</option>
-        <PersonOptions people={(people.data ?? []).filter((p) => Number(p.id) !== exclude)} />
-      </select>
+      />
       {errors[field] && <div className="invalid-feedback">{t('departments.choosePerson')}</div>}
     </div>
   );
@@ -55,7 +51,6 @@ const PairingModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       onSubmit={handleSubmit((values) => create.mutate(values, { onSuccess: onClose }))}
       onClose={onClose}
     >
-      {people.isError && <ErrorAlert error={people.error} />}
       {personSelect('userId')}
       <fieldset className="mb-3">
         <legend className="form-label fs-6">{t('admin.pairings.rule')}</legend>

@@ -9,6 +9,7 @@
 
 import { expect, test, type APIResponse } from '@playwright/test';
 import { ADMIN_STATE_FILE } from './helpers';
+import { chooseDepartment } from './planning';
 
 const API = process.env.REACT_APP_API_URL ?? 'http://localhost:3001/api/v1';
 
@@ -40,6 +41,7 @@ test('a planner assigns a person to a shift from the panel', async ({ page }) =>
   );
 
   await page.reload();
+  await chooseDepartment(page, 'Surgery');
   await page.getByLabel('To', { exact: true }).fill(date);
   await page.getByLabel('From', { exact: true }).fill(date);
   await page.locator('.card', { hasText: notes }).getByRole('button', { name: 'Shift actions' }).click();

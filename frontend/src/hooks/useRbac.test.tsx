@@ -74,7 +74,7 @@ describe('useEmployeeSearchQuery', () => {
     (getEmployees as jest.Mock).mockResolvedValue({ success: true, data: [{ id: 1 }] });
     const { result } = renderHook(() => useEmployeeSearchQuery('  jane  '), { wrapper: makeWrapper() });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(getEmployees).toHaveBeenCalledWith({ search: 'jane' });
+    expect(getEmployees).toHaveBeenCalledWith({ search: 'jane', page: 1, pageSize: 50 });
   });
 });
 

@@ -4,10 +4,20 @@
  * @author Luca Ostinelli
  */
 
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent } from '../../test-utils/renderWithClient';
 import MemberList from './MemberList';
 import type { OrgUnit, UserOrgUnit } from '../../services/orgService';
-import type { Employee } from '../../types';
+
+jest.mock('../../services/employeeService', () => ({
+  getEmployees: () =>
+    Promise.resolve({
+      success: true,
+      data: [
+        { id: 10, firstName: 'Ada', lastName: 'Lovelace' },
+        { id: 20, firstName: 'Grace', lastName: 'Hopper' },
+      ],
+    }),
+}));
 
 const makeUnit = (overrides: Partial<OrgUnit> = {}): OrgUnit => ({
   id: 1,
@@ -15,6 +25,7 @@ const makeUnit = (overrides: Partial<OrgUnit> = {}): OrgUnit => ({
   description: null,
   parentId: null,
   managerUserId: null,
+  managerName: null,
   isActive: true,
   createdAt: '2025-01-01',
   updatedAt: '2025-01-01',
@@ -24,22 +35,17 @@ const makeUnit = (overrides: Partial<OrgUnit> = {}): OrgUnit => ({
 const makeMember = (overrides: Partial<UserOrgUnit> = {}): UserOrgUnit => ({
   id: 1,
   userId: 10,
+  userName: 'Ada Lovelace',
   orgUnitId: 1,
   isPrimary: false,
   assignedAt: '2025-01-01',
   ...overrides,
 });
 
-const people = [
-  { id: 10, firstName: 'Ada', lastName: 'Lovelace', isActive: true },
-  { id: 20, firstName: 'Grace', lastName: 'Hopper', isActive: true },
-] as Employee[];
-
 const defaultProps = {
   units: [makeUnit()],
   selectedUnitId: null,
   members: [],
-  people,
   busy: false,
   canManage: true,
   memberForm: { userId: '', isPrimary: false },
@@ -97,9 +103,10 @@ describe('<MemberList />', () => {
     expect(screen.queryByRole('button', { name: /add member/i })).not.toBeInTheDocument();
   });
 
-  it('names each member, and offers to add only the others', () => {
+  it('names each member, and offers to add only the others', async () => {
     render(<MemberList {...defaultProps} selectedUnitId={1} members={[makeMember({ userId: 10 })]} />);
     expect(screen.getByRole('cell', { name: 'Ada Lovelace' })).toBeInTheDocument();
+    await screen.findByRole('option', { name: 'Grace Hopper' });
     expect(screen.queryByRole('option', { name: 'Ada Lovelace' })).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Person' }), { target: { value: '20' } });

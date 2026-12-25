@@ -76,7 +76,7 @@ export function useEmployeeSearchQuery(query: string) {
   return useQuery({
     queryKey: rbacKeys.employeeSearch(q),
     queryFn: async (): Promise<Employee[]> => {
-      const res = await getEmployees({ search: q });
+      const res = await getEmployees({ search: q, page: 1, pageSize: 50 });
       return res.success && res.data ? res.data : [];
     },
     enabled: q.length > 0,

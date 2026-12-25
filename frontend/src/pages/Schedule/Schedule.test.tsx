@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { createShiftsFromTemplateBody } from '@staff-scheduler/shared';
 import { ApiError } from '../../services/apiUtils';
 import { toLocalDateString } from '../../utils/format';
+import type { ScheduleFilters } from '../../services/scheduleService';
 import type { ScheduleWithShifts } from '../../types';
 
 const mockGetSchedules = jest.fn();
@@ -234,7 +235,7 @@ describe('<Schedule />', () => {
   ])('offers "%s" only to holders of %s', async (button, code) => {
     mockPermissions = ALL_CODES.filter((c) => c !== code);
     render(<Schedule />);
-    await screen.findByRole('heading', { name: 'Recent Schedules' });
+    await screen.findByText('Week 1');
     expect(screen.queryByRole('button', { name: button })).not.toBeInTheDocument();
     cleanup();
 
@@ -255,6 +256,70 @@ describe('<Schedule />', () => {
     mockPermissions = ['schedule.read', 'assignment.manage'];
     render(<Schedule />);
     await openStaffingFromTheGrid();
+  });
+
+  describe('in a large organization (#1351)', () => {
+    const departments = Array.from({ length: 21 }, (_, i) => ({ id: i + 1, name: `Ward ${i + 1}` }));
+
+    beforeEach(() => {
+      for (const mock of [mockGetSchedules, mockGetScheduleWithShifts, mockGetShifts]) mock.mockClear();
+    });
+
+    it('asks for a department before it reads any shift, and then reads only that one', async () => {
+      mockGetDepartments.mockResolvedValue(ok(departments));
+      render(<Schedule />);
+      expect(await screen.findByText('Week 1')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Choose a department' })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: /month/i }));
+      expect(mockGetScheduleWithShifts).not.toHaveBeenCalled();
+      expect(mockGetShifts).not.toHaveBeenCalled();
+
+      // A card can still be generated: its schedule is offered on its own.
+      await userEvent.click(screen.getAllByRole('button', { name: 'Generate' })[1]);
+      expect(within(screen.getByRole('dialog')).getByRole('combobox')).toHaveDisplayValue(/^Week 1/);
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+      await userEvent.click(screen.getByRole('button', { name: /week view/i }));
+      await userEvent.selectOptions(screen.getByLabelText('Filter by department'), 'Ward 7');
+      expect(await screen.findByText('Grace Hopper')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Choose a department' })).not.toBeInTheDocument();
+      expect(mockGetSchedules).toHaveBeenCalledWith(expect.objectContaining({ departmentId: 7, startDate: expect.any(String) }));
+    });
+
+    it('reads the schedules one page at a time, and counts the people without listing them', async () => {
+      const [schedule] = (await mockGetSchedules()).data;
+      mockGetSchedules.mockImplementation(({ page }: ScheduleFilters) =>
+        Promise.resolve({ success: true, data: [{ ...schedule, name: page === 2 ? 'Oldest' : 'Newest' }], meta: { total: 51 } })
+      );
+      mockGetEmployees.mockResolvedValue({ success: true, data: [], meta: { total: 8000 } });
+      render(<Schedule />);
+      expect(await screen.findByText('Newest')).toBeInTheDocument();
+      expect(await screen.findByText(/8000 employees/)).toBeInTheDocument();
+      expect(mockGetEmployees).toHaveBeenLastCalledWith({ page: 1, pageSize: 1 });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+      expect(await screen.findByText('Oldest')).toBeInTheDocument();
+      expect(mockGetSchedules).toHaveBeenLastCalledWith({ page: 2, pageSize: 50 });
+    });
+  });
+
+  it.each([
+    ['departments', mockGetDepartments],
+    ['schedules', mockGetSchedules],
+    ['people', mockGetEmployees],
+  ])('says so when the %s are refused, instead of showing none', async (_list, mock) => {
+    mock.mockRejectedValue(new Error('Refused'));
+    render(<Schedule />);
+    expect((await screen.findAllByText('Refused')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/no schedules/i)).not.toBeInTheDocument();
+  });
+
+  it('says so when the month is refused', async () => {
+    mockGetShifts.mockRejectedValue(new Error('Refused'));
+    render(<Schedule />);
+    await userEvent.click(await screen.findByRole('button', { name: /month/i }));
+    expect(await screen.findByText('Refused')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('covers create modal validation + success path', async () => {
@@ -543,11 +608,12 @@ describe('<Schedule />', () => {
     // This suite does not reset mocks between tests; the call assertions
     // below are about this render only.
     mockGetScheduleWithShifts.mockClear();
-    mockGetSchedules.mockResolvedValue(
+    // The server keeps the schedules that touch the dates asked for.
+    mockGetSchedules.mockImplementation(({ startDate = '', endDate = '9999' }: ScheduleFilters) =>
       ok([
         { id: 1, name: 'July', startDate: '2026-07-01', endDate: '2026-07-31', status: 'published', createdAt: 'x', updatedAt: 'x' },
         { id: 2, name: 'August', startDate: '2026-08-01', endDate: '2026-08-31', status: 'draft', createdAt: 'x', updatedAt: 'x' },
-      ])
+      ].filter((s) => s.endDate >= startDate && s.startDate <= endDate))
     );
     mockGetScheduleWithShifts.mockImplementation((id: number) =>
       ok(id === 2 ? scheduleWithAssignment(2, '2026-08-06') : { ...scheduleWithAssignment(id, '2026-08-06'), shifts: [] })

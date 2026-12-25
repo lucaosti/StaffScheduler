@@ -3,7 +3,7 @@
  *
  * The Reports page reads independent things: the hours-worked + cost-by-
  * department pair, the unusual punches, the broken rules and the skill gap of
- * a department for a date range, the schedules list (to pick one), and a
+ * a department for a date range, and a
  * fairness report for the selected schedule. Previously each had its own
  * effect/loading/error triple, with the date range wired through a `reload`
  * callback. As queries keyed by their inputs, the date-range pair refetches when
@@ -25,8 +25,6 @@ import {
   type CostByDepartmentRow,
   type FairnessReport,
 } from '../services/reportsService';
-import { getSchedules } from '../services/scheduleService';
-import type { Schedule } from '../types';
 
 interface RangeReports {
   hours: HoursWorkedRow[];
@@ -46,17 +44,6 @@ export function useRangeReportsQuery(start: string, end: string) {
         hours: hoursRes.success && hoursRes.data ? hoursRes.data : [],
         cost: costRes.success && costRes.data ? costRes.data : [],
       };
-    },
-  });
-}
-
-/** Schedules to choose from for the fairness report. */
-export function useReportSchedulesQuery() {
-  return useQuery({
-    queryKey: ['reports', 'schedules'],
-    queryFn: async (): Promise<Schedule[]> => {
-      const res = await getSchedules();
-      return res.success && res.data ? res.data : [];
     },
   });
 }
