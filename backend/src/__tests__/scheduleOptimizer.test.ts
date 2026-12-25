@@ -157,6 +157,35 @@ describe('ScheduleOptimizer.generateGreedySchedule', () => {
   });
 });
 
+describe('ScheduleOptimizer: who the greedy engine chooses (#929)', () => {
+  const days = ['2026-05-04', '2026-05-05', '2026-05-06', '2026-05-07'];
+  const oneShiftADay = days.map((date, i) => buildShift({ id: `s${i}`, date, min_staff: 1 }));
+  const countFor = (assignments: { employeeId: string }[], id: string) =>
+    assignments.filter((a) => a.employeeId === id).length;
+
+  it('spreads the shifts over the people who can take them', async () => {
+    const out = await new ScheduleOptimizer().generateGreedySchedule(
+      buildProblem({ shifts: oneShiftADay, employees: [buildEmployee({ id: 'e1' }), buildEmployee({ id: 'e2' })] })
+    );
+    expect(countFor(out, 'e1')).toBe(2);
+    expect(countFor(out, 'e2')).toBe(2);
+  });
+
+  it('gives less to a part-time contract, in proportion to its hours', async () => {
+    const out = await new ScheduleOptimizer().generateGreedySchedule(
+      buildProblem({
+        shifts: oneShiftADay,
+        employees: [
+          buildEmployee({ id: 'part', max_hours_per_week: 16 }),
+          buildEmployee({ id: 'full', max_hours_per_week: 40 }),
+        ],
+      })
+    );
+    expect(countFor(out, 'part')).toBe(1);
+    expect(countFor(out, 'full')).toBe(3);
+  });
+});
+
 describe('ScheduleOptimizer — greedy constraint tests', () => {
   it('does not assign more than max_staff employees to a shift', async () => {
     const opt = new ScheduleOptimizer();
@@ -252,7 +281,6 @@ describe('ScheduleOptimizer.evaluateCandidate (pure unit tests)', () => {
     allShifts: [],
     dailyMinutesMap: new Map<string, number>(),
     currentShiftAssignmentCount: 0,
-    currentShiftAssignees: new Set<string>(),
     minRestHoursBetweenShifts: 8,
     ...overrides,
   });
@@ -546,7 +574,6 @@ describe('Pure TS greedy fallback — specified scenarios', () => {
     allShifts: [],
     dailyMinutesMap: new Map<string, number>(),
     currentShiftAssignmentCount: 0,
-    currentShiftAssignees: new Set<string>(),
     minRestHoursBetweenShifts: 8,
     ...overrides,
   });

@@ -12,7 +12,6 @@
     "test:coverage": "jest --coverage",
     "test:integration": "jest --testMatch='**/*.integration.test.ts' --testPathIgnorePatterns='/node_modules/' --runInBand --coverage=false",
     "test:optimization": "jest --testMatch='**/*optimization*.test.ts'",
-    "test:performance": "jest --testMatch='**/*performance*.test.ts' --verbose",
     "deadcode:cycles": "madge --circular --extensions ts src",
     "deadcode:tests": "ts-node scripts/find-test-only-exports.ts",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",

@@ -29,6 +29,7 @@
  *      ComplianceEngine.checkMaxWeeklyHours
  *   7. Max consecutive working days
  *   8. Average weekly hours — over any window that contains the shift
+ * 3 and 4 run right after 1: they are the cheapest and refuse most people.
  *
  * To add a new constraint:
  *   1. Add any needed state tracking in _greedyPass (e.g. a new Map).
@@ -160,16 +161,6 @@ export interface CandidateContext {
   averageLoads?: Array<AverageHoursLimit & { load: DayLoad }>;
   /** Assignments already committed to this shift (for max_staff check). */
   currentShiftAssignmentCount: number;
-  /**
-   * WHO is already on this shift.
-   *
-   * Pairing rules need identities, not a count: whether a candidate may join
-   * depends on who else is there. This is the first constraint that cannot be
-   * decided from the candidate alone.
-   */
-  currentShiftAssignees: Set<string>;
-  /** Pairing rules in force, if any. */
-  pairings?: OptimizationProblem['pairings'];
   /**
    * Minimum rest hours this employee needs between two shifts — their own
    * requirement (see `minRestHoursFor`), as ComplianceEngine resolves it.
@@ -439,10 +430,6 @@ export class ScheduleOptimizer {
       try {
         const greedy = draft ?? (await this.generateGreedySchedule(problem));
         const elapsedTime = (Date.now() - startTime) / 1000;
-        const totalShifts = problem.shifts.length;
-        const covered = problem.shifts.filter(
-          (s) => greedy.filter((a) => a.shiftId === s.id).length >= s.min_staff
-        ).length;
         // Reported through the SAME canonical helper the parity suite uses, so
         // the two engines cannot disagree about what "understaffed" means. The
         // greedy is best-effort and leaves shifts short routinely, which makes
@@ -452,6 +439,9 @@ export class ScheduleOptimizer {
           problem,
           greedy.map((a) => ({ employeeId: a.employeeId, shiftId: a.shiftId }))
         );
+        const totalShifts = problem.shifts.length;
+        const covered = totalShifts - shortfalls.length;
+        const shiftsById = this._getShiftsById(problem.shifts);
 
         return {
           status: 'GREEDY_FALLBACK',
@@ -467,7 +457,7 @@ export class ScheduleOptimizer {
               coveragePercentage: totalShifts > 0 ? Math.round((covered / totalShifts) * 100) : 0,
               understaffedShifts: shortfalls.map((s) => ({
                 shiftId: s.shiftId,
-                date: problem.shifts.find((sh) => sh.id === s.shiftId)?.date,
+                date: shiftsById.get(s.shiftId)?.date,
                 required: s.required,
                 assigned: s.assigned,
                 missing: s.required - s.assigned,
@@ -763,6 +753,10 @@ export class ScheduleOptimizer {
       return false;
     }
 
+    // 3. and 4. Absences and skills. First of the rules about the person: they
+    //    need no look at the shifts already held, and refuse most people.
+    if (!this._qualifies(emp, shift)) return false;
+
     // 2. No double-booking — reject if already on an overlapping shift, whatever
     //    date either starts on
     if (this._hasOverlappingShift(shift, assignedShiftIds, allShifts)) {
@@ -775,29 +769,6 @@ export class ScheduleOptimizer {
     //     but is a real rest-hours violation.
     if (this._wouldViolateMinRest(shift, ctx)) {
       return false;
-    }
-
-    // 3. Absences, and shifts the person is barred from
-    if (
-      emp.unavailable_dates.includes(shift.date) ||
-      emp.unavailable_shift_ids?.includes(shift.id) ||
-      emp.barred_shift_ids?.includes(shift.id)
-    ) {
-      return false;
-    }
-
-    // 4. Skill requirements, including proficiency.
-    //    An absent requirement means any level will do, and an absent level on
-    //    the employee means "unknown" rather than "novice", so a problem that
-    //    carries no levels behaves exactly as before. Kept in lock-step with
-    //    constraintValidator, which is the authority.
-    const requiredSkills = shift.required_skills || [];
-    const empSkills = new Set(emp.skills);
-    for (const skill of requiredSkills) {
-      if (!empSkills.has(skill)) return false;
-      const required = shift.required_skill_levels?.[skill];
-      const held = emp.skill_levels?.[skill];
-      if (required !== undefined && held !== undefined && held < required) return false;
     }
 
     // 5. Daily hours cap, from the contract in force on the shift's date.
@@ -835,6 +806,24 @@ export class ScheduleOptimizer {
     }
 
     return true;
+  }
+
+  /** The rules that depend on the person and the shift alone. */
+  private _qualifies(emp: Employee, shift: Shift): boolean {
+    // Proficiency: an absent requirement means any level will do, and an absent
+    // level on the employee means "unknown" rather than "novice". Kept in
+    // lock-step with constraintValidator, which is the authority.
+    for (const skill of shift.required_skills ?? []) {
+      if (!emp.skills.includes(skill)) return false;
+      const required = shift.required_skill_levels?.[skill];
+      const held = emp.skill_levels?.[skill];
+      if (required !== undefined && held !== undefined && held < required) return false;
+    }
+    return !(
+      emp.unavailable_dates.includes(shift.date) ||
+      emp.unavailable_shift_ids?.includes(shift.id) ||
+      emp.barred_shift_ids?.includes(shift.id)
+    );
   }
 
   private _getShiftsById(allShifts: Shift[]): Map<string, Shift> {
@@ -969,7 +958,8 @@ export class ScheduleOptimizer {
    * Algorithm: O(shifts × employees). For each shift (earliest-first), pick
    * the first employees that pass evaluateCandidate(), up to min_staff: those
    * who prefer the shift, then those who said nothing, then those who avoid
-   * it. This is deterministic and reproducible given the same input ordering.
+   * it, and among equals whoever holds the least of their contracted hours.
+   * This is deterministic and reproducible given the same input ordering.
    *
    * Known limitations:
    * - No backtracking — a locally greedy choice may block a later shift from
@@ -1036,6 +1026,16 @@ export class ScheduleOptimizer {
       }
     }
 
+    // Work held so far against the contracted week. The person with the least is
+    // chosen first, so that people keep hours for the shifts still to come.
+    const shareOf = (emp: Employee, shift: Shift): number => shiftMinutes(shift) / (emp.max_hours_per_week || 40);
+    const share = new Map(
+      problem.employees.map((emp) => [
+        emp.id,
+        externalShiftsByEmployee.get(emp.id)!.reduce((sum, stub) => sum + shareOf(emp, stub), 0),
+      ])
+    );
+
     const averageLoads = new Map(
       problem.employees.map((emp) => [
         emp.id,
@@ -1056,11 +1056,21 @@ export class ScheduleOptimizer {
       // between awaits elsewhere; checking here costs one property read per
       // shift and stops a cancelled run that is already inside the loop.
       throwIfCancelled();
-      // Candidate filtering: exclude employees that violate any constraint
-      // independent of assignment order (unavailability, skills, overlap,
-      // daily budget). The max_staff check is enforced per-assignment below.
-      const candidates = problem.employees.filter((emp) =>
-        this.evaluateCandidate(emp, {
+      const rankOf = (emp: Employee): number => rank.get(`${emp.id}|${shift.id}`) ?? 0;
+      const candidates = problem.employees
+        .filter((emp) => this._qualifies(emp, shift))
+        .sort((a, b) => rankOf(a) - rankOf(b) || share.get(a.id)! - share.get(b.id)!);
+
+      // Up to min_staff people, never more than max_staff. The rules that read
+      // the shifts already held are judged only until the shift is full.
+      const needed = Math.min(shift.min_staff, shift.max_staff ?? shift.min_staff);
+      // Who is on this shift so far: the pairing rules depend on it.
+      const onThisShift = new Set(shift.held_employee_ids);
+      let placed = 0;
+      for (const emp of candidates) {
+        if (placed >= needed) break;
+        if (!this._pairingAllows(emp.id, onThisShift, problem.pairings)) continue;
+        const eligible = this.evaluateCandidate(emp, {
           shift,
           assignedShiftIds: employeeAssignments.get(emp.id)!,
           allShifts: allShiftsForLookup,
@@ -1068,29 +1078,9 @@ export class ScheduleOptimizer {
           averageLoads: averageLoads.get(emp.id),
           // The employee's own rest requirement, by the validator's rule.
           minRestHoursBetweenShifts: minRestHoursFor(problem, emp),
-          // Pass 0 here — max_staff is re-enforced in the assignment loop below
-          // so we collect all eligible candidates first.
-          currentShiftAssignmentCount: 0,
-          // Empty for the same reason: this pass only decides eligibility that
-          // is independent of who else is chosen. Pairing is not, so it is
-          // checked in the assignment loop instead.
-          currentShiftAssignees: new Set<string>(),
-        })
-      );
-
-      const rankOf = (emp: Employee): number => rank.get(`${emp.id}|${shift.id}`) ?? 0;
-      candidates.sort((a, b) => rankOf(a) - rankOf(b));
-
-      // Assign up to min_staff employees, never exceeding max_staff
-      const staffCap = shift.max_staff !== undefined ? shift.max_staff : shift.min_staff;
-      const toAssign = Math.min(candidates.length, shift.min_staff, staffCap);
-      // Who is on this shift so far. Pairing is the first rule that depends on
-      // it, so it cannot be decided in the eligibility pass above.
-      const onThisShift = new Set(shift.held_employee_ids);
-      let placed = 0;
-      for (let i = 0; i < candidates.length && placed < toAssign; i++) {
-        const emp = candidates[i];
-        if (!this._pairingAllows(emp.id, onThisShift, problem.pairings)) continue;
+          currentShiftAssignmentCount: placed,
+        });
+        if (!eligible) continue;
         onThisShift.add(emp.id);
         placed += 1;
         const hours = shiftHours(shift);
@@ -1112,6 +1102,7 @@ export class ScheduleOptimizer {
         employeeAssignments.get(emp.id)!.add(shift.id);
         const dailyKey = `${emp.id}|${shift.date}`;
         dailyMinutesMap.set(dailyKey, (dailyMinutesMap.get(dailyKey) ?? 0) + shiftMinutes(shift));
+        share.set(emp.id, share.get(emp.id)! + shareOf(emp, shift));
         for (const { load } of averageLoads.get(emp.id)!) addToLoad(load, shift);
       }
     }
