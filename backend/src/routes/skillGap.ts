@@ -1,7 +1,7 @@
 /**
  * Skill gap analysis route (F12). Manager only.
  *
- *   GET /api/skill-gap?departmentId=&start=&end=
+ *   GET /skill-gap?departmentId=&start=&end=
  *
  * @author Luca Ostinelli
  */

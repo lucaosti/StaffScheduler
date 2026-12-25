@@ -107,7 +107,7 @@ export async function startServer(): Promise<void> {
 
     const server = app.listen(port, () => {
       logger.info(`Staff Scheduler API server is running on port ${port}`);
-      logger.info(`Health check: http://localhost:${port}/api/health`);
+      logger.info(`Health check: http://localhost:${port}/api/v1/health`);
       logger.info(`Environment: ${process.env.NODE_ENV || 'development'}`);
     });
 

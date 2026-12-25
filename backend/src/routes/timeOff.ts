@@ -1,17 +1,17 @@
 /**
  * Time-off routes (F02).
  *
- * - POST   /api/time-off                       create a request (authenticated), or record
+ * - POST   /time-off                       create a request (authenticated), or record
  *                                              an absence for `userId` (manager only)
- * - GET    /api/time-off                       list (own for employees, all for managers)
- * - GET    /api/time-off/leave                 what a period uses of a person's yearly leave
- * - GET    /api/time-off/:id                   read one (own or manager)
- * - POST   /api/time-off/:id/approve           manager only
- * - POST   /api/time-off/:id/reject            manager only
- * - POST   /api/time-off/:id/cancel            requester only: pending, or approved and not started
- * - GET    /api/time-off/unavailability       days people declared they cannot work (own, or in scope)
- * - POST   /api/time-off/unavailability       declare some
- * - DELETE /api/time-off/unavailability/:id   take a declaration back (own or manager)
+ * - GET    /time-off                       list (own for employees, all for managers)
+ * - GET    /time-off/leave                 what a period uses of a person's yearly leave
+ * - GET    /time-off/:id                   read one (own or manager)
+ * - POST   /time-off/:id/approve           manager only
+ * - POST   /time-off/:id/reject            manager only
+ * - POST   /time-off/:id/cancel            requester only: pending, or approved and not started
+ * - GET    /time-off/unavailability       days people declared they cannot work (own, or in scope)
+ * - POST   /time-off/unavailability       declare some
+ * - DELETE /time-off/unavailability/:id   take a declaration back (own or manager)
  *
  * @author Luca Ostinelli
  */

@@ -1,17 +1,17 @@
 /**
  * Policies and exception requests.
  *
- * - GET    /api/policies                     list
- * - GET    /api/policies/:id                 read
- * - POST   /api/policies                     create (admin/manager)
- * - PUT    /api/policies/:id                 update (owner/admin)
- * - DELETE /api/policies/:id                 delete (owner/admin)
+ * - GET    /policies                     list
+ * - GET    /policies/:id                 read
+ * - POST   /policies                     create (admin/manager)
+ * - PUT    /policies/:id                 update (owner/admin)
+ * - DELETE /policies/:id                 delete (owner/admin)
  *
- * - GET    /api/policies/exceptions          list (filterable)
- * - POST   /api/policies/exceptions          create
- * - POST   /api/policies/exceptions/:id/approve   (approver)
- * - POST   /api/policies/exceptions/:id/reject    (approver)
- * - POST   /api/policies/exceptions/:id/cancel    (requester)
+ * - GET    /policies/exceptions          list (filterable)
+ * - POST   /policies/exceptions          create
+ * - POST   /policies/exceptions/:id/approve   (approver)
+ * - POST   /policies/exceptions/:id/reject    (approver)
+ * - POST   /policies/exceptions/:id/cancel    (requester)
  *
  * @author Luca Ostinelli
  */

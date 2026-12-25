@@ -1,5 +1,5 @@
 /**
- * Translation overrides — `/api/i18n/overrides`.
+ * Translation overrides — `/i18n/overrides`.
  *
  * WHY `GET /overrides` NEEDS ONLY `authenticate`, NOT `settings.manage`.
  * This is what every signed-in user's own frontend calls to render itself

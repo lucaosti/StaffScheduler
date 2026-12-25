@@ -1,5 +1,5 @@
 /**
- * Department routes — CRUD plus membership management for `/api/departments`.
+ * Department routes — CRUD plus membership management for `/departments`.
  *
  * Follows the standard route shape: validate with a Zod schema from
  * `@staff-scheduler/shared`, construct the service, call one method, return the

@@ -1,5 +1,5 @@
 /**
- * Timeline routes — `/api/timeline`.
+ * Timeline routes — `/timeline`.
  *
  * WHY THE SCOPE IS RESOLVED HERE AND NEVER SENT BY THE CLIENT. The timeline
  * shows named people and when they are at work. A client-supplied org unit

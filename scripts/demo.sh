@@ -69,7 +69,7 @@ cmd_up() {
   echo
   echo "Demo is up."
   echo "Frontend: http://localhost:3000"
-  echo "Backend:  http://localhost:3001/api/health"
+  echo "Backend:  http://localhost:3001/api/v1/health"
   echo "Login:    admin@demo.staffscheduler.local / demo1234"
 }
 

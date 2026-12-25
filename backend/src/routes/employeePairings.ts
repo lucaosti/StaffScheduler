@@ -1,5 +1,5 @@
 /**
- * Pairing rule routes — `/api/employee-pairings`.
+ * Pairing rule routes — `/employee-pairings`.
  *
  * WHY READING IS GATED ON `employee.manage` AND NOT `employee.read`. Every
  * other staff-record read in this system uses `employee.read`, which the

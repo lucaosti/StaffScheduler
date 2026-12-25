@@ -86,7 +86,7 @@ const SPEC_PATH = path.join(BACKEND, 'openapi', 'openapi.json');
  * `router` is the conventional variable name; rbac.ts exposes two routers
  * with distinct mounts, listed by their variable names.
  */
-const ROUTE_MOUNTS: Array<{ file: string; variable: string; prefix: string }> = [
+export const ROUTE_MOUNTS: Array<{ file: string; variable: string; prefix: string }> = [
   { file: 'auth.ts', variable: 'router', prefix: '/auth' },
   { file: 'authSso.ts', variable: 'router', prefix: '/auth' },
   { file: 'twoFactor.ts', variable: 'router', prefix: '/auth/2fa' },

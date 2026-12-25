@@ -1,9 +1,9 @@
 /**
  * Delegation Routes
  *
- * POST   /api/delegations        — create a delegation (delegator = req.user)
- * GET    /api/delegations        — list delegations where req.user is delegator or delegatee
- * DELETE /api/delegations/:id    — revoke a delegation (only the delegator may do this)
+ * POST   /delegations        — create a delegation (delegator = req.user)
+ * GET    /delegations        — list delegations where req.user is delegator or delegatee
+ * DELETE /delegations/:id    — revoke a delegation (only the delegator may do this)
  *
  * @author Luca Ostinelli
  */

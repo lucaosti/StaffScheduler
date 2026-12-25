@@ -1,13 +1,14 @@
 /**
  * Calendar routes (F04).
  *
- *   POST /api/calendar/token                  auth: get-or-create own token
- *   POST /api/calendar/token/rotate           auth: rotate own token
- *   GET  /api/calendar/feed.ics?token=...     public: per-user iCal feed
- *   GET  /api/calendar/department/:id.ics?token=...
- *                                             public: aggregated feed (managers/admins)
+ *   GET    /calendar/tokens                     auth: list own tokens
+ *   POST   /calendar/tokens                     auth: create one
+ *   DELETE /calendar/tokens/:id                 auth: revoke one
+ *   GET    /calendar/feed.ics?token=...         by token: the owner's shifts
+ *   GET    /calendar/department/:id.ics?token=... by token: a department (its manager, or settings.manage)
+ *   GET    /calendar/aggregate.ics?token=...    by token: filtered, within the owner's scope
  *
- * Per-user and per-department feeds emit ETag + Cache-Control headers and
+ * The three feeds emit ETag + Cache-Control headers and
  * honour `If-None-Match` so calendar clients that cache by ETag (most
  * modern ones) avoid re-downloading the body when nothing has changed.
  *

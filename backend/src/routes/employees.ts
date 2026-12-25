@@ -1,11 +1,11 @@
 /**
- * Employee routes — `/api/employees`, plus per-employee skill management.
+ * Employee routes — `/employees`, plus per-employee skill management.
  *
  * WHY THERE IS NO EMPLOYEE ENTITY. `EmployeeService` delegates to
  * `UserService`, and these endpoints return `users` rows. There is no
  * `employees` table and never has been. The distinction is one of PERMISSION
- * and INTENT rather than of storage: `/api/users` is the administrative surface
- * gated on user management, while `/api/employees` is the workforce surface
+ * and INTENT rather than of storage: `/users` is the administrative surface
+ * gated on user management, while `/employees` is the workforce surface
  * gated on `employee.read` / `employee.manage`, which a scheduling manager
  * holds without being able to administer accounts.
  *

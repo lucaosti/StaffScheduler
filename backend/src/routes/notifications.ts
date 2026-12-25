@@ -1,15 +1,15 @@
 /**
  * Notifications routes (F03).
  *
- *   GET    /api/notifications                     list own (?unreadOnly=1)
- *   GET    /api/notifications/unread-count        small payload for badges
- *   PATCH  /api/notifications/:id/read            mark one as read
- *   PATCH  /api/notifications/read-all            mark every own notification as read
- *   GET    /api/notifications/push/public-key     the VAPID public key clients subscribe against (#310)
- *   POST   /api/notifications/push/subscribe      register/reactivate a device's Web Push subscription
- *   DELETE /api/notifications/push/subscribe      deactivate a device's Web Push subscription
- *   POST   /api/notifications/push/device-token   register/reactivate a mobile client's native push device token
- *   DELETE /api/notifications/push/device-token   deactivate a mobile client's native push device token
+ *   GET    /notifications                     list own (?unreadOnly=1)
+ *   GET    /notifications/unread-count        small payload for badges
+ *   PATCH  /notifications/:id/read            mark one as read
+ *   PATCH  /notifications/read-all            mark every own notification as read
+ *   GET    /notifications/push/public-key     the VAPID public key clients subscribe against (#310)
+ *   POST   /notifications/push/subscribe      register/reactivate a device's Web Push subscription
+ *   DELETE /notifications/push/subscribe      deactivate a device's Web Push subscription
+ *   POST   /notifications/push/device-token   register/reactivate a mobile client's native push device token
+ *   DELETE /notifications/push/device-token   deactivate a mobile client's native push device token
  *
  * @author Luca Ostinelli
  */

@@ -2,14 +2,14 @@
  * Two-factor routes (F15). All require an authenticated session — for the
  * pre-session equivalent used during login (requesting a challenge for an
  * email/WebAuthn method before the session exists), see
- * `POST /api/auth/login/challenge` in `routes/auth.ts`.
+ * `POST /auth/login/challenge` in `routes/auth.ts`.
  *
- *   GET  /api/auth/2fa/methods  list the caller's own enabled method types, and those that can be set up
- *   POST /api/auth/2fa/setup    start setup for a method, returns provider-specific setup data (with a method already enabled, requires a code from one, or a recovery code)
- *   POST /api/auth/2fa/enable   verify a code/response, returns recovery codes
- *   POST /api/auth/2fa/disable  turn off ONE enrolled method (requires a valid code for THAT method, or a recovery code)
- *   POST /api/auth/2fa/verify   verify a code against one method (diagnostic / step-up use)
- *   POST /api/auth/2fa/challenge  request a fresh challenge for an already-enabled method (email code delivery, WebAuthn assertion options)
+ *   GET  /auth/2fa/methods  list the caller's own enabled method types, and those that can be set up
+ *   POST /auth/2fa/setup    start setup for a method, returns provider-specific setup data (with a method already enabled, requires a code from one, or a recovery code)
+ *   POST /auth/2fa/enable   verify a code/response, returns recovery codes
+ *   POST /auth/2fa/disable  turn off ONE enrolled method (requires a valid code for THAT method, or a recovery code)
+ *   POST /auth/2fa/verify   verify a code against one method (diagnostic / step-up use)
+ *   POST /auth/2fa/challenge  request a fresh challenge for an already-enabled method (email code delivery, WebAuthn assertion options)
  *
  * `methodType` defaults to `'totp'` everywhere it's optional, so a caller
  * that only ever used TOTP (every request before #591) is unaffected.

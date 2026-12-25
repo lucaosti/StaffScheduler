@@ -8,12 +8,10 @@
  * a manager's page. The same person can name someone else in the form, which
  * records that absence (a sick call) instead of requesting one.
  *
- * WHY "REFLECTED IN THE SCHEDULE" IS SHOWN. An approved request is not yet
- * time off: approval writes an unavailability row, and only a schedule
- * generated afterwards actually leaves the person free. `unavailabilityId` is
- * the server's record of that having happened, and showing it is the
- * difference between "approved" and "you are actually off" — the one thing
- * someone reading this page most needs to be sure of before making plans.
+ * WHY "REFLECTED IN THE SCHEDULE" IS SHOWN. Approval writes an unavailability
+ * row, which the optimizer and every manual assignment read, and cancels the
+ * assignments it overlaps. `unavailabilityId` is the server's record of that
+ * row, so it tells the reader that they are off, before they make plans.
  *
  * The leave a vacation uses is counted by the server, for the form before it is
  * sent and for whoever decides. It informs, and blocks nothing.

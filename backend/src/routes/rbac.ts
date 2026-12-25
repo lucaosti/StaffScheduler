@@ -3,16 +3,16 @@
  *
  * Exposes the configurable role/permission model so administrators can define
  * roles, attach permissions, and grant/revoke roles to users at runtime — with
- * no code changes. Mounted at `/api/roles` and `/api/permissions`.
+ * no code changes. Mounted at `/roles` and `/permissions`.
  *
- *   GET    /api/permissions                 list the permission catalog
- *   GET    /api/roles                        list roles (with their permissions)
- *   POST   /api/roles                        create a role
- *   GET    /api/roles/:id                     read a role
- *   PUT    /api/roles/:id                     update a role / its permissions
- *   DELETE /api/roles/:id                     delete a role, unless system or default
- *   POST   /api/roles/users/:userId           assign a role to a user
- *   DELETE /api/roles/users/:userId/:roleId   remove a role from a user
+ *   GET    /permissions                 list the permission catalog
+ *   GET    /roles                        list roles (with their permissions)
+ *   POST   /roles                        create a role
+ *   GET    /roles/:id                     read a role
+ *   PUT    /roles/:id                     update a role / its permissions
+ *   DELETE /roles/:id                     delete a role, unless system or default
+ *   POST   /roles/users/:userId           assign a role to a user
+ *   DELETE /roles/users/:userId/:roleId   remove a role from a user
  *
  * All endpoints require the `role.manage` permission.
  *
