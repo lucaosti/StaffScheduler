@@ -8,7 +8,7 @@
  * Reads <run-dir>/records.jsonl and, for a chaos run, <run-dir>/events.csv
  * (written by run.sh: `t_ms,phase,action`). Writes summary.csv (per operation
  * group), endpoints.csv, errors.csv, generate.csv, race.csv, timeline.csv and
- * chaos.csv next to them — each only when the run produced its records.
+ * chaos.csv and usage.csv (cores and memory per component, from resources.csv) next to them — each only when the run produced its records.
  *
  * WHY EXACT PERCENTILES. A local run records a few tens of thousands of
  * requests, so sorting every duration costs nothing and leaves no estimation
@@ -125,7 +125,11 @@ const STATS_HEADER = [
 
 function groupBy<T>(list: T[], key: (t: T) => string): Map<string, T[]> {
   const map = new Map<string, T[]>();
-  for (const item of list) map.set(key(item), [...(map.get(key(item)) ?? []), item]);
+  for (const item of list) {
+    const group = map.get(key(item));
+    if (group) group.push(item);
+    else map.set(key(item), [item]);
+  }
   return map;
 }
 
@@ -244,9 +248,38 @@ function main(): void {
     timeline
   );
 
+  const resourcesFile = path.join(runDir, 'resources.csv');
+  if (fs.existsSync(resourcesFile)) usageTable(runDir, resourcesFile, t0 + warmupMs, tEnd);
+
   const eventsFile = path.join(runDir, 'events.csv');
   if (fs.existsSync(eventsFile)) chaosTable(runDir, eventsFile, reqs, health, t0);
   process.stdout.write(fs.readFileSync(path.join(runDir, 'summary.csv'), 'utf8'));
+}
+
+/**
+ * Cores each component used on average in the measured window, and its peak
+ * memory. Only increases are added up: the solver starts from zero at every
+ * run, and a restarted process too.
+ */
+function usageTable(runDir: string, file: string, from: number, to: number): void {
+  const samples = fs
+    .readFileSync(file, 'utf8')
+    .split('\n')
+    .slice(1)
+    .filter(Boolean)
+    .map((l) => l.split(','))
+    .map(([t, component, cpu, rss]) => ({ t: Number(t), component, cpu: Number(cpu), rss: Number(rss) }))
+    .filter((s) => s.t >= from && s.t <= to);
+  const seconds = (maxOf(samples.map((s) => s.t)) - minOf(samples.map((s) => s.t))) / 1000;
+  writeCsv(
+    path.join(runDir, 'usage.csv'),
+    ['component', 'mean_cores', 'peak_rss_mb'],
+    [...groupBy(samples, (s) => s.component)].sort().map(([component, list]) => [
+      component,
+      fmt(list.reduce((sum, s, i) => sum + (i > 0 ? Math.max(0, s.cpu - list[i - 1].cpu) : 0), 0) / Math.max(seconds, 1e-9)),
+      fmt(maxOf(list.map((s) => s.rss))),
+    ])
+  );
 }
 
 /**

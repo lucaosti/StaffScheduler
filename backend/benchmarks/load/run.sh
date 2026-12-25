@@ -17,7 +17,7 @@
 #   LOAD_DRIVER=instances  Singularity/Apptainer instances on one host — a
 #                          batch node without a Docker daemon, where large runs
 #                          go. See driver-instances.sh for its settings.
-# Each driver implements the same eight functions (see driver-compose.sh);
+# Each driver implements the same functions (see driver-compose.sh);
 # this file owns everything else.
 #
 # Knobs (environment; defaults are sized for an 8 GB Docker VM):
@@ -25,6 +25,8 @@
 #   GENERATE_EVERY_S=30 GENERATE_TIMEOUT_S=120 HEALTH_RPS=2 REQUEST_TIMEOUT=15s
 #   REPLICAS            backend replicas behind the load balancer
 #                       (default 1 for load/race, 2 for chaos)
+#   LOAD_PEOPLE=0 LOAD_YEARS=3   people added to the demo data and years of
+#                       history for everyone (seed-large.ts); 0 adds nothing
 #   RACE_ROUNDS=10 RACE_CONCURRENCY=8
 #   CHAOS_HOLD_S=45     how long each dependency stays down; longer than the
 #                       30 s poll of the outbox-style workers, so every worker
@@ -39,7 +41,7 @@
 #
 # Each run writes <RESULTS_DIR>/<scenario>-<UTC timestamp>[-label]/ with
 # run.env, records.jsonl, the CSV tables (see methodology.md),
-# invariants.csv/json, containers.csv and backend.log.
+# invariants.csv/json, containers.csv, tables.tsv, statements.tsv and backend.log.
 #
 # Author: Luca Ostinelli
 
@@ -55,6 +57,8 @@ DURATION="${DURATION:-3m}"
 WARMUP_S="${WARMUP_S:-20}"
 THINK_MS="${THINK_MS:-300}"
 MANAGER_SHARE="${MANAGER_SHARE:-0.25}"
+export LOAD_PEOPLE="${LOAD_PEOPLE:-0}"
+export LOAD_YEARS="${LOAD_YEARS:-3}"
 RACE_ROUNDS="${RACE_ROUNDS:-10}"
 RACE_CONCURRENCY="${RACE_CONCURRENCY:-8}"
 FAILED=0
@@ -93,7 +97,7 @@ new_run() {
     echo "git_commit=$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || echo "${GIT_COMMIT:-unknown}")"
     echo "started_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     driver_describe
-    for v in VUS DURATION WARMUP_S THINK_MS MANAGER_SHARE REPLICAS RACE_ROUNDS RACE_CONCURRENCY \
+    for v in VUS DURATION WARMUP_S THINK_MS MANAGER_SHARE REPLICAS LOAD_PEOPLE LOAD_YEARS LOAD_DB_BUFFER RACE_ROUNDS RACE_CONCURRENCY \
       CHAOS_HOLD_S CHAOS_RECOVER_S CHAOS_MODE CHAOS_TARGETS; do
       echo "$v=${!v:-}"
     done
@@ -103,7 +107,7 @@ new_run() {
 
 k6() {
   run_k6 "$1" \
-    VUS="$VUS" DURATION="$DURATION" THINK_MS="$THINK_MS" MANAGER_SHARE="$MANAGER_SHARE" \
+    VUS="$VUS" DURATION="$DURATION" THINK_MS="$THINK_MS" MANAGER_SHARE="$MANAGER_SHARE" LOAD_PEOPLE="$LOAD_PEOPLE" \
     RACE_ROUNDS="$RACE_ROUNDS" RACE_CONCURRENCY="$RACE_CONCURRENCY" \
     GENERATE_EVERY_S="${GENERATE_EVERY_S:-30}" GENERATE_TIMEOUT_S="${GENERATE_TIMEOUT_S:-120}" \
     HEALTH_RPS="${HEALTH_RPS:-2}" REQUEST_TIMEOUT="${REQUEST_TIMEOUT:-15s}" RACE_DAYS_AHEAD="${RACE_DAYS_AHEAD:-400}"
@@ -112,6 +116,26 @@ k6() {
 baseline() {
   log "baseline invariants"
   run_checker invariants.ts snapshot "/results/$RUN_NAME/baseline.json"
+  db_query "SELECT table_name, table_rows, ROUND((data_length + index_length) / 1048576) AS size_mb
+              FROM information_schema.tables WHERE table_schema = DATABASE() ORDER BY 3 DESC LIMIT 15" >"$RUN_DIR/tables.tsv"
+}
+
+# From here the statement figures and the resource samples cover the workload alone.
+start_measuring() {
+  db_query "TRUNCATE performance_schema.events_statements_summary_by_digest"
+  echo "t_ms,component,cpu_seconds,rss_mb" >"$RUN_DIR/resources.csv"
+  while sleep 5; do sample_components || true; done >>"$RUN_DIR/resources.csv" &
+  SAMPLER=$!
+}
+
+stop_measuring() {
+  kill "$SAMPLER" 2>/dev/null || true
+  db_query "SELECT ROUND(SUM_TIMER_WAIT / 1e12, 1) AS total_s, COUNT_STAR AS calls,
+                   ROUND(AVG_TIMER_WAIT / 1e9, 1) AS avg_ms, ROUND(QUANTILE_95 / 1e9, 1) AS p95_ms,
+                   ROUND(SUM_ROWS_EXAMINED / COUNT_STAR) AS rows_examined, ROUND(SUM_ROWS_SENT / COUNT_STAR) AS rows_sent,
+                   DIGEST_TEXT AS statement
+              FROM performance_schema.events_statements_summary_by_digest
+             WHERE SCHEMA_NAME = DATABASE() ORDER BY SUM_TIMER_WAIT DESC LIMIT 30" >"$RUN_DIR/statements.tsv"
 }
 
 finish() {
@@ -143,7 +167,9 @@ scenario_load() {
   baseline
   record_components start
   log "k6 load: $VUS sessions for $DURATION"
+  start_measuring
   k6 load.js >"$RUN_DIR/k6.log" 2>&1 || echo "k6 exited non-zero (see k6.log)"
+  stop_measuring
   finish "$WARMUP_S"
   end_stack
 }

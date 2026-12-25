@@ -150,18 +150,18 @@ async function decidedTwice(pool: Pool): Promise<Finding[]> {
   );
   const steps = await rows(
     pool,
-    `SELECT time_off_request_id, shift_swap_request_id, change_request_id, employee_loan_id, step_order,
+    `SELECT time_off_request_id, shift_swap_request_id, employee_loan_id, step_order,
             COUNT(*) AS decided_rows, GROUP_CONCAT(CONCAT(id, ':', status) ORDER BY id) AS approvals
        FROM pending_approvals
       WHERE status IN ('approved', 'rejected')
-      GROUP BY time_off_request_id, shift_swap_request_id, change_request_id, employee_loan_id, step_order
+      GROUP BY time_off_request_id, shift_swap_request_id, employee_loan_id, step_order
      HAVING COUNT(*) > 1`
   );
   return [
     ...audit.map((row) => ({ key: `audit:${row.entity_type}:${row.entity_id}:${row.decisions}`, row })),
     ...unavailability.map((row) => ({ key: `unavailability:${row.time_off_request_id}:${row.unavailability_rows}`, row })),
     ...steps.map((row) => ({
-      key: `step:${row.time_off_request_id}:${row.shift_swap_request_id}:${row.change_request_id}:${row.employee_loan_id}:${row.step_order}:${row.decided_rows}`,
+      key: `step:${row.time_off_request_id}:${row.shift_swap_request_id}:${row.employee_loan_id}:${row.step_order}:${row.decided_rows}`,
       row,
     })),
   ];

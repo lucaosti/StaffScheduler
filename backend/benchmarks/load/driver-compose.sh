@@ -2,7 +2,7 @@
 #
 # The interface every driver implements, called by run.sh:
 #   driver_describe              print key=value lines about the runtime
-#   stack_up <replicas>          fresh database, migrations + demo seed, Redis,
+#   stack_up <replicas>          fresh database, migrations and seeds, Redis,
 #                                N backend replicas behind the load balancer
 #   stack_down                   remove everything, data included
 #   run_k6 <script> [K=V...]     run a k6 script; /results is RESULTS_DIR
@@ -10,6 +10,9 @@
 #   inject <target> down|up      fault injection: db | redis | replica
 #   record_components <label>    append restart counters to containers.csv
 #   collect_logs                 write backend.log into the run directory
+#   sample_components            print t_ms,component,cpu_seconds,rss_mb, CPU
+#                                time counted from the component's start
+#   db_query <sql>               print the result, tab-separated with a header
 #
 # WHY THE PROJECT NAME IS FIXED. `staffscheduler-verify-load` makes this
 # stack's MySQL a `staffscheduler-verify*-db-1` container, the name the shared
@@ -105,5 +108,18 @@ record_components() {
       sed 's#,/#,#' >>"$RUN_DIR/containers.csv"
   done
 }
+
+sample_components() {
+  local id
+  for id in $(dc ps -q backend db redis lb); do
+    docker exec "$id" cat /sys/fs/cgroup/cpu.stat /sys/fs/cgroup/memory.current |
+      awk -v t="$(now_ms)" -v name="$(docker inspect -f '{{.Name}}' "$id" | sed "s#^/$PROJECT-##")" '
+        $1 == "usage_usec" { cpu = $2 / 1e6 }
+        NF == 1 { rss = $1 / 1048576 }
+        END { printf "%s,%s,%.1f,%.1f\n", t, name, cpu, rss }'
+  done
+}
+
+db_query() { dc exec -T db mysql -uroot -pload staff_scheduler --batch -e "$1" 2>/dev/null; }
 
 collect_logs() { dc logs --no-color --timestamps backend >"$RUN_DIR/backend.log" 2>&1 || true; }

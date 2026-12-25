@@ -60,7 +60,7 @@ services:
       timeout: 3s
       retries: 30
 
-  # One-shot: schema migrations and the demo seed. Built from the backend
+  # One-shot: schema migrations, the demo seed and seed-large.ts. Built from the backend
   # Dockerfile's `build` stage, which already holds the full dev install
   # (dbmate, ts-node) and the backend sources — no npm install at run time and
   # no host tooling.
@@ -79,9 +79,14 @@ services:
       DB_NAME: staff_scheduler
       DATABASE_URL: mysql://root:load@db:3306/staff_scheduler
       NODE_ENV: development
+      LOAD_PEOPLE: ${LOAD_PEOPLE:-0}
+      LOAD_YEARS: ${LOAD_YEARS:-3}
     command: >-
       sh -c "npx dbmate --wait --migrations-dir db/migrations --no-dump-schema up
-      && npx ts-node scripts/seed-demo.ts"
+      && npx ts-node scripts/seed-demo.ts
+      && npx ts-node benchmarks/load/seed-large.ts"
+    volumes:
+      - ./:/app/backend/benchmarks/load:ro
     depends_on:
       db:
         condition: service_healthy

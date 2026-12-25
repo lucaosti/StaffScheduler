@@ -35,17 +35,37 @@ export const BASE = __ENV.BASE_URL || 'http://lb/api/v1';
 // as a hang rather than as an arbitrarily long latency sample.
 const TIMEOUT = __ENV.REQUEST_TIMEOUT || '15s';
 
-export const SEED_USERS = SEED.users.map((u) => ({
-  email: u.email,
-  role: u.role,
-  departments: u.departments || [],
-  managesDepartment: u.managesDepartment || null,
-}));
-
 export const envInt = (name, fallback) => {
   const v = parseInt(__ENV[name] || '', 10);
   return Number.isFinite(v) ? v : fallback;
 };
+
+/**
+ * Accounts of seed-large.ts, rebuilt from its rule: departments of 50, the first
+ * person manages. Four per department, as many in all as there are sessions, so
+ * that a department's requests reach a manager who is working too.
+ */
+const largeUsers = Array.from({ length: envInt('VUS', 0) }, (_, i) => {
+  const department = Math.floor(i / 4);
+  const manages = i % 4 === 0;
+  return {
+    number: department * 50 + (i % 4),
+    role: manages ? 'manager' : 'employee',
+    departments: [`Load ${department}`],
+    managesDepartment: manages ? `Load ${department}` : null,
+  };
+})
+  .filter((u) => u.number < envInt('LOAD_PEOPLE', 0))
+  .map((u) => ({ ...u, email: `load${u.number}@demo.staffscheduler.local` }));
+
+export const SEED_USERS = SEED.users
+  .map((u) => ({
+    email: u.email,
+    role: u.role,
+    departments: u.departments || [],
+    managesDepartment: u.managesDepartment || null,
+  }))
+  .concat(largeUsers);
 export const envFloat = (name, fallback) => {
   const v = parseFloat(__ENV[name] || '');
   return Number.isFinite(v) ? v : fallback;
