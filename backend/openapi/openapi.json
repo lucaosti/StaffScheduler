@@ -8018,6 +8018,7 @@
                     "enum": [
                       "min_rest_hours",
                       "max_hours_week",
+                      "max_average_hours_week",
                       "max_consecutive_days",
                       "manual_assignment_locked",
                       "skill_required"
@@ -8441,6 +8442,7 @@
                     "enum": [
                       "min_rest_hours",
                       "max_hours_week",
+                      "max_average_hours_week",
                       "max_consecutive_days",
                       "manual_assignment_locked",
                       "skill_required"
@@ -8572,7 +8574,7 @@
         "description": "Resolved from the contract in force, the preferences, the global policies and the system settings, as every schedule check does.",
         "responses": {
           "200": {
-            "description": "`maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`, and `maxHoursPerDay` when the contract in force sets it."
+            "description": "`maxHoursPerWeek`, `maxConsecutiveDays` and `minRestHoursBetweenShifts`, `maxHoursPerDay` when the contract in force sets it, and `averageHours` (a list of `hours` over `weeks`) when a policy limits the average."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"

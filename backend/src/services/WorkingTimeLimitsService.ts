@@ -29,6 +29,10 @@
  *   - `system_settings` (`scheduling.*`, see `settingsRegistry`): a fallback
  *     used only when no policy value exists and no personal layer states one.
  *
+ * The limit on average hours (`max_average_hours_week`) has one layer, the
+ * policy: a contract caps each week, not an average. Every active policy holds,
+ * because two with different periods have no strictest.
+ *
  * WHY BATCHED. The optimizer resolves a whole candidate pool at once and the
  * compliance check one person; four queries for either, rather than four per
  * person, is what lets both share the code.
@@ -38,6 +42,7 @@
 
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { policyValues } from '../schemas';
+import type { AverageHoursLimit } from '../optimization/averageHours';
 import { inClause } from '../utils/sql';
 import { EmploymentContractService, type DatedLimits } from './EmploymentContractService';
 import { PolicyService } from './PolicyService';
@@ -53,10 +58,12 @@ export interface WorkingTimeLimits {
   maxHoursPerWeek: number;
   /** Hard upper bound on hours in one day. Only a contract states it; absent means no bound. */
   maxHoursPerDay?: number;
+  /** Hard upper bounds on the average weekly hours. Only a policy states them; absent means no bound. */
+  averageHours?: AverageHoursLimit[];
 }
 
 /** The limits every layer can state. */
-type LayeredLimit = Exclude<keyof WorkingTimeLimits, 'maxHoursPerDay'>;
+type LayeredLimit = Exclude<keyof WorkingTimeLimits, 'maxHoursPerDay' | 'averageHours'>;
 
 /**
  * Used when nothing more specific is configured. Conservative numbers — the
@@ -124,6 +131,7 @@ export class WorkingTimeLimitsService {
       'min_rest_hours',
       'max_hours_week',
       'max_consecutive_days',
+      'max_average_hours_week',
     ]);
     const { limits: contractLimits, fullyCovered, contracts } = await new EmploymentContractService(
       this.pool
@@ -151,6 +159,9 @@ export class WorkingTimeLimitsService {
         policies.max_hours_week?.map((value) => policyValues.max_hours_week.safeParse(value).data?.hours)
       ),
     };
+    const averageHours = policies.max_average_hours_week?.flatMap(
+      (value) => policyValues.max_average_hours_week.safeParse(value).data ?? []
+    );
     const fallback: WorkingTimeLimits = {
       maxConsecutiveDays: settings['scheduling.max_consecutive_days'],
       minRestHoursBetweenShifts: settings['scheduling.min_hours_between_shifts'],
@@ -184,6 +195,7 @@ export class WorkingTimeLimitsService {
         minRestHoursBetweenShifts: own.minRestHoursBetweenShifts.value,
         maxHoursPerWeek: own.maxHoursPerWeek.value,
         maxHoursPerDay: dailyCaps.length > 0 ? Math.min(...dailyCaps) : undefined,
+        averageHours: averageHours?.length ? averageHours : undefined,
       });
     }
     return { limits, explained, contracts };

@@ -152,6 +152,16 @@ describe('a policy value in the wrong shape', () => {
   });
 });
 
+it('takes the average hours from every active policy, and from nothing else (#1054)', async () => {
+  const policies = [
+    policy('max_average_hours_week', { hours: 48, weeks: 17 }),
+    policy('max_average_hours_week', { hours: 40, weeks: 52 }),
+    policy('max_average_hours_week', { hours: 40 }),
+  ];
+  expect((await resolve({ policies })).averageHours).toEqual([{ hours: 48, weeks: 17 }, { hours: 40, weeks: 52 }]);
+  expect((await resolve({ policies: policies.slice(2) })).averageHours).toBeUndefined();
+});
+
 it('takes the daily hours from the contract, the lowest when there are two (#1202)', async () => {
   const contracts = [contract({ max_hours_per_day: 10 }), contract({ max_hours_per_day: 8 }), contract({})];
   expect((await resolve({ contracts })).maxHoursPerDay).toBe(8);

@@ -82,6 +82,9 @@ const ProfileSection: React.FC = () => {
                       <div className="form-text" id="maxHoursPerDaySource">{t('settings.work.fromContract')}</div>
                     </div>
                   )}
+                  {limits.averageHours?.map(({ hours, weeks }) => (
+                    <p className="mb-3" key={`${hours}/${weeks}`}>{t('settings.work.averageHours', { hours, weeks })}</p>
+                  ))}
                 </div>
               )}
             </QueryState>

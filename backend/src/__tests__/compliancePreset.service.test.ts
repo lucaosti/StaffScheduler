@@ -38,7 +38,7 @@ describe('CompliancePresetService.apply', () => {
     expect(PolicyService.prototype.create).toHaveBeenCalledTimes(3);
     expect(PolicyService.prototype.update).not.toHaveBeenCalled();
     const keys = (PolicyService.prototype.create as jest.Mock).mock.calls.map((c) => c[0].policyKey);
-    expect(keys.sort()).toEqual(['max_consecutive_days', 'max_hours_week', 'min_rest_hours']);
+    expect(keys.sort()).toEqual(['max_average_hours_week', 'max_consecutive_days', 'min_rest_hours']);
     for (const call of (PolicyService.prototype.create as jest.Mock).mock.calls) {
       expect(call[0].imposedByUserId).toBe(7);
       expect(call[0].scopeType).toBe('global');
@@ -47,11 +47,11 @@ describe('CompliancePresetService.apply', () => {
 
   it('updates an existing global row for a key rather than duplicating it', async () => {
     (PolicyService.prototype.list as jest.Mock) = jest.fn().mockResolvedValue([
-      { id: 3, scopeType: 'global', policyKey: 'max_hours_week', policyValue: { hours: 40 } },
+      { id: 3, scopeType: 'global', policyKey: 'max_average_hours_week', policyValue: { hours: 40, weeks: 26 } },
     ]);
     (PolicyService.prototype.update as jest.Mock) = jest
       .fn()
-      .mockImplementation((id, patch) => Promise.resolve({ id, scopeType: 'global', policyKey: 'max_hours_week', ...patch }));
+      .mockImplementation((id, patch) => Promise.resolve({ id, scopeType: 'global', policyKey: 'max_average_hours_week', ...patch }));
     (PolicyService.prototype.create as jest.Mock) = jest
       .fn()
       .mockImplementation((input) => Promise.resolve({ id: Math.random(), ...input }));
@@ -61,7 +61,7 @@ describe('CompliancePresetService.apply', () => {
 
     expect(PolicyService.prototype.update).toHaveBeenCalledWith(
       3,
-      expect.objectContaining({ policyValue: { hours: 48 }, isActive: true })
+      expect.objectContaining({ policyValue: { hours: 48, weeks: 17 }, isActive: true })
     );
     // The other two rules had no existing global row and go through create.
     expect(PolicyService.prototype.create).toHaveBeenCalledTimes(2);

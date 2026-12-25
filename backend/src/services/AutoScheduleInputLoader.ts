@@ -23,11 +23,13 @@ import { NotFoundError } from '../errors';
 import type { SqlParam } from '../types';
 import { ACTIVE_ASSIGNMENT, inClause, liveShift, UNAVAILABLE_FOR_SHIFT_SQL, UNPUBLISHED_SQL } from '../utils/sql';
 import { isWeekendDay, isNightWork } from '../optimization/constraintValidator';
-import { DAY_MS, dateToMs } from '../optimization/shiftTime';
+import { averageReachDays } from '../optimization/averageHours';
 import { EmployeeLoanService } from './EmployeeLoanService';
+import { daysByUser, readLeaveDays } from './leaveDays';
 import { WorkingTimeLimitsService } from './WorkingTimeLimitsService';
 import { LACKS_POLICY_SKILL_SQL, REQUIRED_SKILL_LAPSED_SQL, SKILL_VALID_SQL } from './requiredSkills';
 import {
+  BOUNDARY_DAYS,
   carriedLoads,
   type CategoryLoad,
   type EmployeeInputRow,
@@ -442,7 +444,7 @@ export class AutoScheduleInputLoader {
             WHERE un.user_id IN (${ids}) AND (un.start_time IS NULL OR s.id IS NOT NULL)`,
       [scheduleId]
     );
-    const unavailableByUser = expandUnavailability(unavailRows.filter((r) => !r.shift_id));
+    const unavailableByUser = daysByUser(unavailRows.filter((r) => !r.shift_id));
     // A borrowed person belongs to the pool only on the days of their loans
     // (#1196): the other days are unavailable, which both engines respect.
     const shiftDays = shifts.map((s) => s.date);
@@ -454,8 +456,8 @@ export class AutoScheduleInputLoader {
     }
 
     // Assignments this employee already holds elsewhere, within reach of this
-    // schedule's rolling-window checks (±14 days, matching
-    // the placement check's own lookback/lookahead).
+    // schedule's rolling-window checks (BOUNDARY_DAYS, matching the placement
+    // check's own lookback/lookahead, or further for a limit on average hours).
     // Without this, back-to-back schedule periods are optimized in total
     // isolation from each other — each can look individually compliant while
     // an employee assigned late in period N and early in period N+1 quietly
@@ -490,6 +492,12 @@ export class AutoScheduleInputLoader {
     // live; another department's archived schedule counts either way, as its
     // drafts do.
     const predecessorId = await this.resolvePredecessorId(scheduleId, schedule);
+    const averageReach = averageReachDays([...workingTimeLimits.values()][0]?.averageHours);
+    const reach = Math.max(BOUNDARY_DAYS, averageReach);
+    const leaveByUser =
+      averageReach > 0
+        ? await readLeaveDays(this.pool, employeeIds, startDate, endDate, averageReach)
+        : new Map<number, string[]>();
     const externalRows = await this.rowsForCandidates(
       employeeIds,
       (ids) => `SELECT sa.user_id, s.date, s.start_time, s.end_time
@@ -501,7 +509,7 @@ export class AutoScheduleInputLoader {
                        AND ${UNPUBLISHED_SQL})
               AND ${ACTIVE_ASSIGNMENT}
               AND sa.user_id IN (${ids})
-              AND s.date BETWEEN DATE_SUB(?, INTERVAL 14 DAY) AND DATE_ADD(?, INTERVAL 14 DAY)`,
+              AND s.date BETWEEN DATE_SUB(?, INTERVAL ${reach} DAY) AND DATE_ADD(?, INTERVAL ${reach} DAY)`,
       [
         scheduleId,
         schedule.department_id,
@@ -531,6 +539,7 @@ export class AutoScheduleInputLoader {
       contracts,
       workingTimeLimits,
       unavailableByUser,
+      leaveByUser,
       unavailableShiftsByUser: shiftsByUser(unavailRows.filter((r) => r.shift_id)),
       barredShiftsByUser: shiftsByUser(barredRows),
       shiftPreferences: shiftPreferenceRows as ScheduleInputs['shiftPreferences'],
@@ -548,20 +557,6 @@ export class AutoScheduleInputLoader {
     };
   }
 }
-
-/** Each unavailability range as the list of days it covers, per user. */
-const expandUnavailability = (rows: RowDataPacket[]): Map<number, string[]> => {
-  const byUser = new Map<number, string[]>();
-  for (const row of rows) {
-    const dates: string[] = [];
-    for (let ms = dateToMs(row.start_date); ms <= dateToMs(row.end_date); ms += DAY_MS) {
-      dates.push(new Date(ms).toISOString().slice(0, 10));
-    }
-    const userId = row.user_id as number;
-    byUser.set(userId, [...(byUser.get(userId) ?? []), ...dates]);
-  }
-  return byUser;
-};
 
 /** The shifts named by rows of `user_id` and `shift_id`, by user. */
 const shiftsByUser = (rows: RowDataPacket[]): Map<number, string[]> => {

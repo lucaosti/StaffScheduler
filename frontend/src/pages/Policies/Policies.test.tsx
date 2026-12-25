@@ -133,7 +133,7 @@ describe('<Policies />', () => {
     expect(await screen.findByLabelText('Key')).toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByLabelText('Key'), 'max_hours_week');
-    await userEvent.type(screen.getByLabelText('Value'), '45');
+    await userEvent.type(screen.getByLabelText('Value (hours)'), '45');
     await userEvent.click(screen.getByRole('button', { name: /^add$/i }));
     expect(mockCreatePolicy).toHaveBeenCalledWith(
       expect.objectContaining({ policyKey: 'max_hours_week', policyValue: { hours: 45 }, description: null })
@@ -169,11 +169,11 @@ describe('<Policies />', () => {
     mockCreatePolicy.mockRejectedValue(new Error('Not allowed'));
     render(<Policies />);
     await userEvent.selectOptions(await screen.findByLabelText('Key'), 'max_hours_week');
-    await userEvent.type(screen.getByLabelText('Value'), '45');
+    await userEvent.type(screen.getByLabelText('Value (hours)'), '45');
     await userEvent.click(screen.getByRole('button', { name: /^add$/i }));
 
     expect(await screen.findByText('Not allowed')).toBeInTheDocument();
-    expect(screen.getByLabelText('Value')).toHaveValue(45);
+    expect(screen.getByLabelText('Value (hours)')).toHaveValue(45);
   });
 
   it('files an exception for the colleague picked', async () => {

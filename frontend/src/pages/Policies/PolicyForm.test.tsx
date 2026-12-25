@@ -42,7 +42,7 @@ describe('<PolicyForm />', () => {
   ])('asks for the value of %s in %s', async (key, unit, typed, policyValue) => {
     await pickKey(key);
     expect(screen.getByText(unit)).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText('Value'), typed);
+    await userEvent.type(screen.getByLabelText(`Value (${unit})`), typed);
     await add();
 
     expect(onCreate).toHaveBeenCalledWith(
@@ -51,9 +51,25 @@ describe('<PolicyForm />', () => {
     await waitFor(() => expect(screen.getByLabelText('Key')).toHaveValue(''));
   });
 
+  it('asks for the hours and the weeks of an average', async () => {
+    await pickKey('max_average_hours_week');
+    await userEvent.type(screen.getByLabelText('Value (hours)'), '48');
+    await userEvent.type(screen.getByLabelText('Value (weeks)'), '53');
+    await add();
+    expect(await screen.findByText(/52/)).toBeInTheDocument();
+    expect(onCreate).not.toHaveBeenCalled();
+
+    await userEvent.clear(screen.getByLabelText('Value (weeks)'));
+    await userEvent.type(screen.getByLabelText('Value (weeks)'), '17');
+    await add();
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ policyKey: 'max_average_hours_week', policyValue: { hours: 48, weeks: 17 } })
+    );
+  });
+
   it('sends no value for a policy that takes none', async () => {
     await pickKey('manual_assignment_locked');
-    expect(screen.queryByLabelText('Value')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Value/)).not.toBeInTheDocument();
     await add();
     expect(onCreate).toHaveBeenCalledWith(
       expect.objectContaining({ policyKey: 'manual_assignment_locked', policyValue: {} })
@@ -75,7 +91,7 @@ describe('<PolicyForm />', () => {
 
   it('refuses a value out of range before it is sent', async () => {
     await pickKey('max_hours_week');
-    await userEvent.type(screen.getByLabelText('Value'), '169');
+    await userEvent.type(screen.getByLabelText('Value (hours)'), '169');
     await add();
     expect(await screen.findByText(/168/)).toBeInTheDocument();
     expect(onCreate).not.toHaveBeenCalled();
@@ -83,7 +99,7 @@ describe('<PolicyForm />', () => {
 
   it('offers the working-time policies only for the global scope', async () => {
     expect(keys()).toEqual([
-      'min_rest_hours', 'max_hours_week', 'max_consecutive_days', 'manual_assignment_locked', 'skill_required',
+      'min_rest_hours', 'max_hours_week', 'max_average_hours_week', 'max_consecutive_days', 'manual_assignment_locked', 'skill_required',
     ]);
     expect(within(screen.getByLabelText('Key')).getByText('Minimum rest between shifts')).toBeInTheDocument();
 
@@ -111,9 +127,9 @@ describe('<PolicyForm />', () => {
 
   it('drops what the new scope or policy does not take', async () => {
     await pickKey('max_hours_week');
-    await userEvent.type(screen.getByLabelText('Value'), '40');
+    await userEvent.type(screen.getByLabelText('Value (hours)'), '40');
     await pickKey('min_rest_hours');
-    expect(screen.getByLabelText('Value')).toHaveValue(null);
+    expect(screen.getByLabelText('Value (hours)')).toHaveValue(null);
 
     await pickScope('org_unit');
     expect(screen.getByLabelText('Key')).toHaveValue('');

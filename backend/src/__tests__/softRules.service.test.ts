@@ -47,6 +47,7 @@ const inputs = (over: Partial<ScheduleInputs>): ScheduleInputs => ({
     [1, 2].map((id) => [id, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 }])
   ),
   unavailableByUser: new Map(),
+  leaveByUser: new Map(),
   barredShiftsByUser: new Map(),
   unavailableShiftsByUser: new Map(),
   shiftPreferences: [],

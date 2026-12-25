@@ -32,8 +32,10 @@
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { ABSENT_SQL, ACTIVE_ASSIGNMENT, inClause, UNPUBLISHED_SQL } from '../utils/sql';
 import { PlacementRefusedError } from '../errors';
+import { averageReachDays, countedMinutes } from '../optimization/averageHours';
 import { DAY_MS, dateToMs, shiftBoundsMs, type ShiftTimes } from '../optimization/shiftTime';
 import { checkCompliance, type ComplianceViolation } from './ComplianceEngine';
+import { readLeaveDays } from './leaveDays';
 import { LACKS_POLICY_SKILL_SQL, LACKS_REQUIRED_SKILL_SQL } from './requiredSkills';
 import { WorkingTimeLimitsService, type WorkingTimeLimits } from './WorkingTimeLimitsService';
 
@@ -162,14 +164,14 @@ const readSeats = async (
   return seats;
 };
 
-/** Every active assignment of `userIds` close enough to `shifts` to matter, by person. */
+/** Every active assignment of `userIds` from `reach` days before `first` to as many after `last`, by person. */
 const readWork = async (
   db: Pool | PoolConnection,
   userIds: number[],
-  shifts: ShiftTimes[],
+  [first, last]: [string, string],
+  reach: number,
   { moving = [], plan }: Context
 ): Promise<Map<number, Held[]>> => {
-  const dates = shifts.map((s) => s.date).sort();
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT sa.id, sa.user_id, s.date, s.start_time, s.end_time
        -- placement: the work people hold
@@ -179,7 +181,7 @@ const readWork = async (
        LEFT JOIN schedules plan ON plan.id = ?
       WHERE sa.user_id IN (${inClause(userIds)})
         AND ${ACTIVE_ASSIGNMENT}
-        AND s.date BETWEEN DATE_SUB(?, INTERVAL ${WINDOW_DAYS} DAY) AND DATE_ADD(?, INTERVAL ${WINDOW_DAYS} DAY)
+        AND s.date BETWEEN DATE_SUB(?, INTERVAL ${reach} DAY) AND DATE_ADD(?, INTERVAL ${reach} DAY)
         ${moving.length > 0 ? `AND sa.id NOT IN (${inClause(moving)})` : ''}
         AND (sc.id <> ? OR sa.status = 'completed')
         AND NOT (plan.id IS NOT NULL
@@ -187,7 +189,7 @@ const readWork = async (
                  AND sc.id <> plan.id
                  AND NOT (sc.id <=> plan.previous_schedule_id)
                  AND ${UNPUBLISHED_SQL})`,
-    [plan?.scheduleId ?? 0, dates[0], dates[dates.length - 1], plan?.replaces ? plan.scheduleId : 0]
+    [plan?.scheduleId ?? 0, first, last, plan?.replaces ? plan.scheduleId : 0]
   );
   const work = new Map<number, Held[]>();
   for (const row of rows) append(work, Number(row.user_id), { ...timesOf(row), id: Number(row.id) });
@@ -265,8 +267,14 @@ export const findUnplaceable = async (
 
   const people = await readPeople(db, candidates);
   const seats = await readSeats(db, [...shifts.keys()], context);
-  const work = await readWork(db, [...new Set(candidates.map((c) => c.userId))], [...shifts.values()], context);
   const limits = await readLimits(db, candidates, shifts);
+  const userIds = [...new Set(candidates.map((c) => c.userId))];
+  const span: [string, string] = [candidates[0].shift.date, candidates[candidates.length - 1].shift.date];
+  // The same for everyone on every day: only a global policy sets it.
+  const averageLimits = limits.get(span[0])!.get(candidates[0].userId)!.averageHours ?? [];
+  const averageReach = averageReachDays(averageLimits);
+  const work = await readWork(db, userIds, span, Math.max(WINDOW_DAYS, averageReach), context);
+  const leave = averageReach > 0 ? await readLeaveDays(db, userIds, ...span, averageReach) : new Map<number, string[]>();
   const addsSeats = !context.moving;
   const accepted = new Map<number, number>();
   const before = new Map(context.before?.map((refusal) => [keyOf(refusal), refusal.violations]));
@@ -299,6 +307,7 @@ export const findUnplaceable = async (
         .filter((other) => Math.abs(dateToMs(other.date) - dateToMs(shift.date)) <= WINDOW_DAYS * DAY_MS)
         .map((other, id) => ({ id, date: other.date, startTime: other.start_time, endTime: other.end_time })),
       policy: limits.get(shift.date)!.get(userId)!,
+      averages: averageLimits.map((limit) => ({ ...limit, counted: countedMinutes(limit, held, leave.get(userId)) })),
     });
     return [...violations, ...compliance.violations];
   };

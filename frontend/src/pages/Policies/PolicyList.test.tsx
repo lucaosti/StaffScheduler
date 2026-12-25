@@ -58,13 +58,15 @@ describe('<PolicyList />', () => {
     const policies = [
       makePolicy({ id: 1, policyKey: 'min_rest_hours' }),
       makePolicy({ id: 2, policyKey: 'skill_required', policyValue: { skillIds: [3] }, skillNames: 'First aid' }),
+      makePolicy({ id: 3, policyKey: 'max_average_hours_week', policyValue: { hours: 48, weeks: 17 } }),
     ];
     render(<PolicyList {...defaultProps} policies={policies} />);
     expect(screen.getByRole('cell', { name: 'Minimum rest between shifts' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'Required skills' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: '11 hours' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'First aid' })).toBeInTheDocument();
-    expect(screen.getAllByRole('cell', { name: 'Ada Admin' })).toHaveLength(2);
+    expect(screen.getByRole('cell', { name: '48 hours, 17 weeks' })).toBeInTheDocument();
+    expect(screen.getAllByRole('cell', { name: 'Ada Admin' })).toHaveLength(3);
   });
 
   it('shows active badge for active policies', () => {

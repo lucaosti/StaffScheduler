@@ -45,14 +45,14 @@ export interface CompliancePresetDefinition {
  * Only one preset today. Adding another jurisdiction (FLSA, Fair Workweek)
  * means adding another entry here — the engine and the route are already
  * generic over the rule keys `ComplianceEngine` knows how to enforce
- * (`min_rest_hours`, `max_hours_week`, `max_consecutive_days`).
+ * (`min_rest_hours`, `max_average_hours_week`, `max_consecutive_days`).
  */
 export const COMPLIANCE_PRESETS: Record<string, CompliancePresetDefinition> = {
   eu_basic_limits: {
     key: 'eu_basic_limits',
     name: 'EU basic limits',
     description:
-      'Three limits based on Directive 2003/88/EC. Average weekly hours, breaks and night work are not checked, so this does not cover the directive.',
+      'Three limits based on Directive 2003/88/EC. Breaks and night work are not checked, so this does not cover the directive.',
     rules: [
       {
         policyKey: 'min_rest_hours',
@@ -60,9 +60,9 @@ export const COMPLIANCE_PRESETS: Record<string, CompliancePresetDefinition> = {
         description: 'Minimum 11 consecutive hours of daily rest (Art. 3).',
       },
       {
-        policyKey: 'max_hours_week',
-        policyValue: { hours: 48 },
-        description: 'At most 48 hours in any 7 days. Stricter than Art. 6, which limits the average.',
+        policyKey: 'max_average_hours_week',
+        policyValue: { hours: 48, weeks: 17 },
+        description: 'At most 48 hours a week on average, over any 17 weeks (Art. 6 and 16). Leave does not lower the average.',
       },
       {
         policyKey: 'max_consecutive_days',

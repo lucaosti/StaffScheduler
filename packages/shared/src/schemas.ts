@@ -1125,6 +1125,8 @@ const policyHours = z.object({ hours: z.number().positive().max(168) });
 export const policyValues = {
   min_rest_hours: policyHours,
   max_hours_week: policyHours,
+  /** The average holds in any run of this many weeks. */
+  max_average_hours_week: policyHours.extend({ weeks: z.number().int().positive().max(52) }),
   max_consecutive_days: z.object({ days: z.number().int().positive().max(31) }),
   manual_assignment_locked: z.object({}),
   skill_required: z.object({ skillIds: idList.min(1) }),
@@ -1134,7 +1136,12 @@ const policyValue = z.record(z.string(), z.unknown());
 export type PolicyKey = z.infer<typeof policyKey>;
 
 /** Working-time limits are read from global policies only. */
-const WORKING_TIME_POLICY_KEYS: PolicyKey[] = ['min_rest_hours', 'max_hours_week', 'max_consecutive_days'];
+const WORKING_TIME_POLICY_KEYS: PolicyKey[] = [
+  'min_rest_hours',
+  'max_hours_week',
+  'max_average_hours_week',
+  'max_consecutive_days',
+];
 /** Checked when a person is put on a shift: the only policies that can have an exception. */
 export const ASSIGNMENT_POLICY_KEYS: PolicyKey[] = ['manual_assignment_locked', 'skill_required'];
 

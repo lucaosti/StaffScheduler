@@ -11,11 +11,12 @@
  * Supported `policy_key`s:
  *   - `min_rest_hours`        -> { hours: number }
  *   - `max_hours_week`        -> { hours: number }
+ *   - `max_average_hours_week` -> { hours: number, weeks: number }
  *   - `max_consecutive_days`  -> { days: number }
  *   - `skill_required`        -> { skillIds: number[] }
  *   - `manual_assignment_locked` -> {}
  *
- * `PolicyService.create`/`update` refuse any other key, and the first three
+ * `PolicyService.create`/`update` refuse any other key, and the first four
  * outside the global scope.
  *
  * `staffing_min` is deliberately NOT here.
@@ -127,7 +128,7 @@ export class PolicyValidator {
    *
    * Note: this is intentionally a lightweight string-based evaluator. The
    * heavy lifting for rest hours and weekly totals is performed by
-   * `ComplianceEngine` (`min_rest_hours`/`max_hours_week`/`max_consecutive_days`
+   * `ComplianceEngine` (`min_rest_hours`/`max_hours_week`/`max_average_hours_week`/`max_consecutive_days`
    * feed its policy resolution chain directly, not this method). Policies
    * here only flag violations this method can decide for itself from one
    * candidate (user, shift) pair.

@@ -27,10 +27,11 @@ const PolicyValue: React.FC<{ policy: Policy }> = ({ policy }) => {
   const { t } = useTranslation();
   if (policy.policyKey === 'manual_assignment_locked') return null;
   if (policy.skillNames) return <>{policy.skillNames}</>;
-  const unit = NUMBER_FIELDS[policy.policyKey as PolicyKey];
-  const value = unit && (policy.policyValue as Record<string, unknown> | null)?.[unit];
+  const units = NUMBER_FIELDS[policy.policyKey as PolicyKey];
+  const values = policy.policyValue as Record<string, unknown> | null;
   // A value saved before it was checked is shown as it is.
-  return <>{typeof value === 'number' ? `${value} ${t(`policies.list.form.${unit}`)}` : JSON.stringify(policy.policyValue)}</>;
+  if (!units?.every((unit) => typeof values?.[unit] === 'number')) return <>{JSON.stringify(values)}</>;
+  return <>{units.map((unit) => `${values![unit]} ${t(`policies.list.form.${unit}`)}`).join(', ')}</>;
 };
 
 const PolicyList: React.FC<Props> = ({

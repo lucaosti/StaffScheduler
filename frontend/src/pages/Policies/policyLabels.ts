@@ -21,9 +21,10 @@ export const scopeLabel = (t: TFunction, { scopeType, scopeId, scopeName }: Poli
 /** A row saved before the keys were checked can have one without a name. */
 export const policyKeyLabel = (t: TFunction, key: string): string => t(`policies.keys.${key}`, key);
 
-/** The number each working-time policy takes, and its unit. */
-export const NUMBER_FIELDS: Partial<Record<PolicyKey, 'hours' | 'days'>> = {
-  min_rest_hours: 'hours',
-  max_hours_week: 'hours',
-  max_consecutive_days: 'days',
+/** The numbers each working-time policy takes, by unit. */
+export const NUMBER_FIELDS: Partial<Record<PolicyKey, Array<'hours' | 'days' | 'weeks'>>> = {
+  min_rest_hours: ['hours'],
+  max_hours_week: ['hours'],
+  max_average_hours_week: ['hours', 'weeks'],
+  max_consecutive_days: ['days'],
 };

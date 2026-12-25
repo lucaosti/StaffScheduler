@@ -165,6 +165,7 @@ class ScheduleOptimizerORTools:
         self._add_shift_conflict_constraints()
         self._add_daily_hours_constraints()
         self._add_max_hours_constraints()
+        self._add_average_hours_constraints()
         self._add_max_consecutive_days_constraints()
 
         # 3. Build objective function
@@ -731,6 +732,57 @@ class ScheduleOptimizerORTools:
                 ]
                 fixed = sum(m for o, m in external_ord if anchor <= o < anchor + 7)
                 self.model.Add(sum(terms) + fixed <= cap_minutes)
+
+    def _add_average_hours_constraints(self):
+        """
+        HARD: the average weekly hours over any run of `weeks` weeks. Mirrors
+        averageHours.ts, where the rule is defined; `counted` holds the minutes
+        of everything but this problem's own shifts.
+
+        Work from other periods can exceed the limit on its own. That is no
+        reason to fail: the room left is then zero, and only the days that
+        share a window with it stay empty.
+        """
+        if not self._shifts_by_ord:
+            return
+        first, last = min(self._shifts_by_ord), max(self._shifts_by_ord)
+
+        for employee_id, employee in self.employees.items():
+            weekly_cap = employee.get('max_hours_per_week')
+            for limit in employee.get('average_hours') or []:
+                length = 7 * limit['weeks']
+                counted = {
+                    datetime.strptime(date, '%Y-%m-%d').toordinal(): minutes
+                    for date, minutes in limit['counted'].items()
+                }
+                # Windows holding the same days of this schedule differ only in
+                # the work around it, so the one with the most of it decides.
+                heaviest: Dict[Tuple[int, int], float] = {}
+                start = first - length + 1
+                fixed = sum(counted.get(o, 0) for o in range(start, start + length))
+                while start <= last:
+                    days = (max(start, first), min(start + length - 1, last))
+                    heaviest[days] = max(fixed, heaviest.get(days, fixed))
+                    fixed += counted.get(start + length, 0) - counted.get(start, 0)
+                    start += 1
+
+                for (lo, hi), fixed in heaviest.items():
+                    # Same tolerance as exceedsHours in shiftTime.ts.
+                    room = max(0, math.floor(limit['hours'] * limit['weeks'] * 60 - fixed + 1e-6))
+                    terms = [
+                        (v, self._minutes[sid])
+                        for o in range(lo, hi + 1)
+                        for sid in self._shifts_by_ord.get(o, [])
+                        if (v := self._var(employee_id, sid)) is not None
+                    ]
+                    # The weekly cap often keeps a window within the average by
+                    # itself, and such a constraint only slows the solver down.
+                    most = sum(minutes for _, minutes in terms)
+                    if weekly_cap:
+                        weeks = math.ceil((hi - lo + 1) / 7)
+                        most = min(most, weeks * self._cap_minutes(weekly_cap))
+                    if most > room:
+                        self.model.Add(sum(v * minutes for v, minutes in terms) <= room)
 
     def _day_worked_indicators(self, employee_id: str) -> Dict[int, object]:
         """

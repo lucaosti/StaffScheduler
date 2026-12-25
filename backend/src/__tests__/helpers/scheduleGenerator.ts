@@ -27,6 +27,7 @@
  */
 
 import { findConstraintViolations, findOverCommitments } from '../../optimization/constraintValidator';
+import { countedMinutes } from '../../optimization/averageHours';
 import { DAY_MS, dateToMs } from '../../optimization/shiftTime';
 import type { Employee, OptimizationProblem, Shift } from '../../optimization/types';
 
@@ -96,6 +97,7 @@ const TEN_MINUTE_DURATIONS = [160, 160, 160, 250, 470, 490];
  * it rather than on what each property is about.
  */
 const WEEKLY_CAPS = [12, 16, 20, 24, 37.5, 40];
+const AVERAGE_CAPS = [8, 12, 20, 30] as const;
 const DAILY_CAPS = [6, 8, 8.5, 10, 12];
 // 0 lets several shifts share a day, which is what makes a daily cap bind.
 const REST_HOURS = [0, 6, 8, 10.5, 11, 12];
@@ -208,6 +210,12 @@ export const generateInstance = (seed: number): OptimizationProblem => {
       delete employee.existing_assignments;
     }
   }
+  for (const employee of employees) {
+    if (!rng.chance(0.3)) continue;
+    const limit = { hours: rng.pick(AVERAGE_CAPS), weeks: rng.int(1, 2) };
+    const leave = days.filter(() => rng.chance(0.1));
+    employee.average_hours = [{ ...limit, counted: countedMinutes(limit, employee.existing_assignments ?? [], leave) }];
+  }
   return problem;
 };
 
@@ -245,6 +253,10 @@ function* reductions(problem: OptimizationProblem): Generator<OptimizationProble
     }
     for (let k = 0; k < e.unavailable_dates.length; k++) {
       yield withEmployee(i, { ...e, unavailable_dates: e.unavailable_dates.filter((_, j) => j !== k) });
+    }
+    if (e.average_hours) {
+      const { average_hours: _average, ...withoutAverage } = e;
+      yield withEmployee(i, withoutAverage);
     }
     if (e.min_hours_between_shifts !== undefined) {
       const { min_hours_between_shifts: _rest, ...withoutRest } = e;

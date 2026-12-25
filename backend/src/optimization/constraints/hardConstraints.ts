@@ -17,6 +17,7 @@
 import type { ContractTerms, Employee, OptimizationProblem } from '../types';
 import { DAY_MS, dateToMs, exceedsHours, formatHours, shiftBoundsMs, shiftMinutes } from '../shiftTime';
 import type { ShiftTimes } from '../shiftTime';
+import { addToLoad, averageHoursBreach, dayLoad } from '../averageHours';
 
 /**
  * A shift the validator can name in a violation.
@@ -41,6 +42,7 @@ export interface ConstraintViolation {
     | 'barred'
     | 'daily-hours'
     | 'weekly-hours'
+    | 'average-hours'
     | 'consecutive-days'
     | 'pairing';
   employeeId: string;
@@ -285,6 +287,24 @@ export function findConstraintViolations(
           });
           break; // one weekly violation per employee is enough to fail
         }
+      }
+    }
+
+    // Average weekly hours. Work from other periods can break it on its own, so
+    // only a window that holds one of this solution's shifts is a violation.
+    for (const { counted, ...limit } of emp.average_hours ?? []) {
+      const load = dayLoad(counted);
+      for (const shift of decisionShifts) addToLoad(load, shift);
+      for (const shift of decisionShifts) {
+        const average = averageHoursBreach(limit, load, shift.date);
+        if (average === null) continue;
+        violations.push({
+          rule: 'average-hours',
+          employeeId: emp.id,
+          shiftIds: [shift.id],
+          detail: `employee ${emp.id} averages ${average.toFixed(2)}h a week over ${limit.weeks} weeks around ${shift.date}, exceeds ${limit.hours}h`,
+        });
+        break;
       }
     }
 

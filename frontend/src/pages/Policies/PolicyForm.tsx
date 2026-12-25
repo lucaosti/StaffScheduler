@@ -111,8 +111,6 @@ const PolicyForm: React.FC<Props> = ({ busy, onCreate }) => {
   const scopeId = useWatch({ control, name: 'scopeId' });
   const policyKey = useWatch({ control, name: 'policyKey' });
   const TargetSelect = TARGET_SELECTS[scopeType];
-  const numberField = NUMBER_FIELDS[policyKey];
-  const numberError = numberField && getFieldState(`policyValue.${numberField}`, formState).error?.message;
 
   const onKeyChange = () => setValue('policyValue', {});
   const onScopeChange = () => {
@@ -161,20 +159,23 @@ const PolicyForm: React.FC<Props> = ({ busy, onCreate }) => {
       </div>
       {/* Keyed by policy: a value typed for one policy is not kept for the next. */}
       <div className="col-md-3" key={policyKey}>
-        {numberField && (
-          <div className="input-group has-validation">
-            <input
-              type="number"
-              step="any"
-              className={`form-control ${numberError ? 'is-invalid' : ''}`}
-              aria-label={t('policies.list.columns.value')}
-              required
-              {...register(`policyValue.${numberField}`, { valueAsNumber: true })}
-            />
-            <span className="input-group-text">{t(`policies.list.form.${numberField}`)}</span>
-            {numberError && <div className="invalid-feedback">{numberError}</div>}
-          </div>
-        )}
+        {NUMBER_FIELDS[policyKey]?.map((unit) => {
+          const error = getFieldState(`policyValue.${unit}`, formState).error?.message;
+          return (
+            <div className="input-group has-validation" key={unit}>
+              <input
+                type="number"
+                step="any"
+                className={`form-control ${error ? 'is-invalid' : ''}`}
+                aria-label={`${t('policies.list.columns.value')} (${t(`policies.list.form.${unit}`)})`}
+                required
+                {...register(`policyValue.${unit}`, { valueAsNumber: true })}
+              />
+              <span className="input-group-text">{t(`policies.list.form.${unit}`)}</span>
+              {error && <div className="invalid-feedback">{error}</div>}
+            </div>
+          );
+        })}
         {policyKey === 'skill_required' && (
           <SkillsField onChange={(skillIds) => setValue('policyValue', { skillIds })} />
         )}

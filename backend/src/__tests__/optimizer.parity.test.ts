@@ -41,6 +41,7 @@ import {
   qualifiedStaffShortfalls,
   type ValidatedAssignment,
 } from '../optimization/constraintValidator';
+import { countedMinutes } from '../optimization/averageHours';
 import { exceedsHours, formatHours, shiftBoundsMs, shiftHours, shiftMinutes } from '../optimization/shiftTime';
 import type { ContractTerms, OptimizationProblem, ScheduleAssignment } from '../optimization/types';
 import { allFixtures, fairnessBystanderFixture, feasibleFixtures } from './fixtures/optimizerFixtures';
@@ -2283,6 +2284,7 @@ describe('per-employee rest reaches both engines', () => {
         [7, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: restHours }],
       ]),
       unavailableByUser: new Map(),
+      leaveByUser: new Map(),
       barredShiftsByUser: new Map(),
       unavailableShiftsByUser: new Map(),
       shiftPreferences: [],
@@ -2319,6 +2321,63 @@ describe('per-employee rest reaches both engines', () => {
       expect(at8).toHaveLength(2);
       expect(at11).toHaveLength(1);
       expect(findConstraintViolations(restProblem(11), at11)).toEqual([]);
+    });
+  });
+});
+
+describe('the average weekly hours bind both engines (#1054)', () => {
+  const day = (n: number): string => new Date(Date.UTC(2026, 2, 2 + n)).toISOString().slice(0, 10);
+  const tenHours = (n: number) => ({ date: day(n), start_time: '08:00', end_time: '18:00' });
+  const LIMIT = { hours: 48, weeks: 2 };
+
+  /** Six 10 h shifts in a row, for one person who worked ten hours on each of the days `before`. */
+  const problemAfter = (before: number[]): OptimizationProblem => ({
+    shifts: [0, 1, 2, 3, 4, 5].map((n) => ({ id: `s${n}`, ...tenHours(n), min_staff: 1, max_staff: 1 })),
+    employees: [
+      {
+        id: 'e1',
+        max_hours_per_week: 60,
+        max_consecutive_days: 6,
+        skills: [],
+        unavailable_dates: [],
+        average_hours: [{ ...LIMIT, counted: countedMinutes(LIMIT, before.map(tenHours)) }],
+      },
+    ],
+    constraints: { min_hours_between_shifts: 8 },
+  });
+  const all = [0, 1, 2, 3, 4, 5].map((n) => ({ employeeId: 'e1', shiftId: `s${n}` }));
+
+  const cases: Array<[string, number[], number]> = [
+    ['a 60 h week after a 30 h one is lawful', [-7, -6, -5], 6],
+    ['a 60 h week after a 50 h one is not', [-7, -6, -5, -4, -3], 4],
+    // The first days share a window with both long weeks, the last ones do not.
+    ['work already over the average closes only the days near it', [-14, -13, -12, -11, -10, -9, -7, -6, -5, -4, -3, -2], 3],
+  ];
+
+  it('the validator accepts the long week inside the average and flags the one that breaks it', () => {
+    expect(findConstraintViolations(problemAfter(cases[0][1]), all)).toEqual([]);
+    expect(findConstraintViolations(problemAfter(cases[1][1]), all)).toEqual([
+      expect.objectContaining({ rule: 'average-hours', detail: expect.stringContaining('averages 55.00h a week over 2 weeks') }),
+    ]);
+  });
+
+  it('the validator does not blame a solution for work it did not add', () => {
+    expect(findConstraintViolations(problemAfter(cases[2][1]), [])).toEqual([]);
+  });
+
+  it.each(cases)('greedy: %s', async (_name, before, count) => {
+    const problem = problemAfter(before);
+    const plan = toValidated(await new ScheduleOptimizer().generateGreedySchedule(problem));
+    expect(plan).toHaveLength(count);
+    expect(findConstraintViolations(problem, plan)).toEqual([]);
+  });
+
+  describeOrtools('CP-SAT', () => {
+    it.each(cases)('%s', (_name, before, count) => {
+      const problem = problemAfter(before);
+      const plan = runPython(problem);
+      expect(plan).toHaveLength(count);
+      expect(findConstraintViolations(problem, plan)).toEqual([]);
     });
   });
 });
@@ -2391,6 +2450,7 @@ describe('a shift preference is a wish in both engines', () => {
         [1, 2].map((id) => [id, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 11 }])
       ),
       unavailableByUser: new Map(),
+      leaveByUser: new Map(),
       barredShiftsByUser: new Map(),
       unavailableShiftsByUser: new Map(),
       shiftPreferences: [],
@@ -2654,6 +2714,7 @@ describe("a draft's held work reaches both engines", () => {
         [7, 8].map((id) => [id, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 }])
       ),
       unavailableByUser: new Map([[8, ['2026-03-02']]]),
+      leaveByUser: new Map(),
       barredShiftsByUser: new Map(),
       unavailableShiftsByUser: new Map(),
       shiftPreferences: [],
@@ -2706,6 +2767,7 @@ describe('a held qualified person reaches both engines', () => {
       contracts: new Map(),
       workingTimeLimits: new Map([[8, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 }]]),
       unavailableByUser: new Map(),
+      leaveByUser: new Map(),
       barredShiftsByUser: new Map(),
       unavailableShiftsByUser: new Map(),
       shiftPreferences: [],
@@ -2762,6 +2824,7 @@ describe.each([
       [7, 8].map((id) => [id, { maxHoursPerWeek: 40, maxConsecutiveDays: 5, minRestHoursBetweenShifts: 8 }])
     ),
     unavailableByUser: new Map(),
+    leaveByUser: new Map(),
     barredShiftsByUser: new Map(),
     unavailableShiftsByUser: new Map(),
     shiftPreferences: [],
@@ -2815,6 +2878,7 @@ describe.each([
     ),
     unavailableByUser: new Map(),
     unavailableShiftsByUser: new Map(),
+    leaveByUser: new Map(),
     barredShiftsByUser: new Map([[7, ['1']]]),
     shiftPreferences: [],
     externalAssignmentsByUser: new Map(),
