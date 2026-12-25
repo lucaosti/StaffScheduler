@@ -186,6 +186,35 @@ describe('ScheduleOptimizer: who the greedy engine chooses (#929)', () => {
   });
 });
 
+describe('ScheduleOptimizer: the weekly cap covers 7 days (#1345)', () => {
+  const may = (day: number) => `2026-05-${String(day).padStart(2, '0')}`;
+  const daysOf = async (days: number[], employee = {}) => {
+    const shifts = days.map((day) => buildShift({ id: may(day), date: may(day), min_staff: 1 }));
+    const employees = [buildEmployee({ id: 'e1', max_hours_per_week: 40, ...employee })];
+    const out = await new ScheduleOptimizer().generateGreedySchedule(buildProblem({ shifts, employees }));
+    return out.map((a) => Number(a.date.slice(-2)));
+  };
+
+  it('lets a full-time person work from Monday to Friday every week', async () => {
+    const weekdays = [4, 5, 6, 7, 8, 11, 12, 13, 14, 15];
+    expect(await daysOf(weekdays)).toEqual(weekdays);
+  });
+
+  it('refuses a sixth shift in 7 days that span two calendar weeks', async () => {
+    expect(await daysOf([7, 8, 9, 10, 11, 12, 13, 14])).toEqual([7, 8, 9, 10, 11, 14]);
+  });
+
+  it('counts the shifts held on other schedules, before and after', async () => {
+    const existing_assignments = [2, 3, 9, 10].map((day) => ({
+      date: may(day),
+      start_time: '08:00',
+      end_time: '16:00',
+    }));
+    // 2 to 8 May and 4 to 10 May already hold 16 hours each: three more shifts fit.
+    expect(await daysOf([4, 5, 6, 7, 8], { existing_assignments })).toEqual([4, 5, 6]);
+  });
+});
+
 describe('ScheduleOptimizer — greedy constraint tests', () => {
   it('does not assign more than max_staff employees to a shift', async () => {
     const opt = new ScheduleOptimizer();
