@@ -257,8 +257,13 @@ const statusOf = async (job: Job<OptimizationJobData, GenerationResult>): Promis
 };
 
 /** Reads the status/progress/result of a schedule's optimization job; 503 when the queue does not answer. */
-export const getOptimizationStatus = (scheduleId: number): Promise<OptimizationJobStatus | null> =>
-  withJob(scheduleId, statusOf);
+export const getOptimizationStatus = async (scheduleId: number): Promise<OptimizationJobStatus | null> => {
+  const status = await withJob(scheduleId, statusOf);
+  // The job is read before its state, so one that ends in between has no outcome yet: read it again.
+  const outcomeMissing =
+    (status?.state === 'completed' && !status.result) || (status?.state === 'failed' && !status.failedReason);
+  return outcomeMissing ? withJob(scheduleId, statusOf) : status;
+};
 
 const cancelJob = async (job: Job<OptimizationJobData, GenerationResult>): Promise<CancelOutcome> => {
   const state = await job.getState();
