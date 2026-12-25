@@ -1,6 +1,6 @@
 {
   "name": "staff-scheduler-backend",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Backend API for Staff Scheduler - Advanced Workforce Management System",
   "main": "dist/index.js",
   "scripts": {
@@ -39,7 +39,7 @@
     "@opentelemetry/sdk-node": "^0.221.0",
     "@opentelemetry/semantic-conventions": "^1.43.0",
     "@simplewebauthn/server": "^13.3.2",
-    "@staff-scheduler/shared": "1.0.0",
+    "@staff-scheduler/shared": "1.1.0",
     "bcrypt": "^6.0.0",
     "bullmq": "^5.80.10",
     "compression": "^1.8.2",
