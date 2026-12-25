@@ -249,12 +249,17 @@ it('keeps few prepared statements open on a connection, whatever it is asked (#1
   const { database } = require('../../config/database') as typeof import('../../config/database');
   const connection = await database.getPool().getConnection();
   try {
+    // The difference, because MySQL also counts the statements it refused to prepare.
+    const open = async () => {
+      const [counters] = await connection.query<mysql.RowDataPacket[]>(
+        "SHOW SESSION STATUS WHERE Variable_name IN ('Com_stmt_prepare', 'Com_stmt_close')"
+      );
+      const count = Object.fromEntries(counters.map((row) => [row.Variable_name, Number(row.Value)]));
+      return count.Com_stmt_prepare - count.Com_stmt_close;
+    };
+    const before = await open();
     for (let i = 0; i < 120; i++) await connection.execute(`SELECT ${i} AS n`);
-    const [counters] = await connection.query<mysql.RowDataPacket[]>(
-      "SHOW SESSION STATUS WHERE Variable_name IN ('Com_stmt_prepare', 'Com_stmt_close')"
-    );
-    const count = Object.fromEntries(counters.map((row) => [row.Variable_name, Number(row.Value)]));
-    expect(count.Com_stmt_prepare - count.Com_stmt_close).toBeLessThanOrEqual(50);
+    expect((await open()) - before).toBeLessThanOrEqual(50);
   } finally {
     connection.release();
   }
