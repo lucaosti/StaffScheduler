@@ -180,7 +180,7 @@ schedules break the rest rules the validator checks).
 
 | Check | Definition |
 |---|---|
-| `double-booking` | two live assignments of one person overlapping in absolute time, using the API's own predicate (`SHIFT_ABS_END_SQL`, overnight-aware) |
+| `double-booking` | two live assignments of one person overlapping in absolute time, using the API's own predicate (`shiftAbsEnd`, overnight-aware) |
 | `validator` | every non-archived schedule's live assignments through `findConstraintViolations`, on the problem `AutoScheduleInputLoader` builds |
 | `decided-twice` | more than one final decision per entity in the audit trail, more than one unavailability row per time-off request, or a workflow step decided twice |
 | `decision-effect` | a decided approval whose entity is still pending with no later step, or carries the opposite outcome |

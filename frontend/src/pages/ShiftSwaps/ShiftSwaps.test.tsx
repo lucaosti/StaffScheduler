@@ -153,6 +153,7 @@ beforeEach(() => {
 it('lists the requests for shifts from today, and for the dates the person asks for (#1215)', async () => {
   render(<ShiftSwaps />);
   await waitFor(() => expect(getSwapRequests).toHaveBeenLastCalledWith({ startDate: todayIso() }));
+  expect(getMyAssignments).toHaveBeenLastCalledWith(expect.any(Number), { startDate: todayIso() });
   fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-01-01' } });
   fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-01-31' } });
   await waitFor(() =>
