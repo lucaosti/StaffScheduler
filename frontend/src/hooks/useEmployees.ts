@@ -1,5 +1,5 @@
 /**
- * Server-state hooks for employees and departments (TanStack Query).
+ * Server-state hooks for employees (TanStack Query).
  *
  * WHY THESE LIVE IN A HOOK, NOT IN THE PAGE
  * -----------------------------------------
@@ -25,7 +25,6 @@ import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tansta
 import * as employeeService from '../services/employeeService';
 import type { CreateEmployeeData, EmployeeFilters, UpdateEmployeeData } from '../services/employeeService';
 import type { ApiResponse, Employee, InitialCredential, Invited } from '../types';
-import { getDepartments } from '../services/departmentService';
 
 /**
  * Query-key factory. Centralising the keys means a mutation can invalidate
@@ -35,10 +34,6 @@ import { getDepartments } from '../services/departmentService';
 const employeeKeys = {
   all: ['employees'] as const,
   list: (filters: EmployeeFilters) => ['employees', 'list', filters] as const,
-};
-
-const departmentKeys = {
-  all: ['departments'] as const,
 };
 
 const fetchEmployees = async (filters: EmployeeFilters) => {
@@ -67,20 +62,6 @@ export function useDepartmentMembersQuery(departmentId: number) {
   return useQuery({
     queryKey: [...employeeKeys.all, 'members', departmentId],
     queryFn: async () => (await fetchEmployees({ department: String(departmentId) })).employees,
-  });
-}
-
-/** Departments for the employee form's dropdown. Non-critical: failure is tolerated by callers. */
-export function useDepartmentsQuery() {
-  return useQuery({
-    queryKey: departmentKeys.all,
-    queryFn: async () => {
-      const res = await getDepartments();
-      if (!res.success || !res.data) {
-        throw new Error(res.error?.message ?? 'Failed to load departments.');
-      }
-      return res.data;
-    },
   });
 }
 

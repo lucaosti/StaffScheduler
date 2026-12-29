@@ -20,7 +20,11 @@ import type { Department } from '../types';
 export function useDepartmentsQuery(enabled = true) {
   return useQuery({
     queryKey: ['departments'],
-    queryFn: async (): Promise<Department[]> => (await getDepartments()).data ?? [],
+    queryFn: async (): Promise<Department[]> => {
+      const response = await getDepartments();
+      if (response.success === false) throw new Error(response.error?.message);
+      return response.data ?? [];
+    },
     enabled,
   });
 }

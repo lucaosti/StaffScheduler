@@ -4,12 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   useEmployeesPage,
   useDepartmentMembersQuery,
-  useDepartmentsQuery,
   useDeleteEmployee,
   useSaveEmployee,
 } from './useEmployees';
 import * as employeeService from '../services/employeeService';
-import { getDepartments } from '../services/departmentService';
 
 jest.mock('../services/employeeService', () => ({
   __esModule: true,
@@ -18,7 +16,6 @@ jest.mock('../services/employeeService', () => ({
   updateEmployee: jest.fn(),
   createEmployee: jest.fn(),
 }));
-jest.mock('../services/departmentService', () => ({ __esModule: true, getDepartments: jest.fn() }));
 
 const makeClient = () => new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
 const makeWrapper = (client: QueryClient) => {
@@ -60,21 +57,6 @@ describe('useEmployeesPage', () => {
     const { result } = renderHook(() => useEmployeesPage(filters), { wrapper: makeWrapper(makeClient()) });
     await waitFor(() => expect(result.current.data).toEqual({ employees: [{ id: 1 }], total: 80 }));
     expect(employeeService.getEmployees).toHaveBeenCalledWith(filters);
-  });
-});
-
-describe('useDepartmentsQuery (from useEmployees)', () => {
-  it('returns departments and throws on failure', async () => {
-    (getDepartments as jest.Mock).mockResolvedValue({ success: true, data: [{ id: 1 }] });
-    const { result } = renderHook(() => useDepartmentsQuery(), { wrapper: makeWrapper(makeClient()) });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data).toEqual([{ id: 1 }]);
-  });
-
-  it('throws on an unsuccessful response', async () => {
-    (getDepartments as jest.Mock).mockResolvedValue({ success: false, error: { message: 'boom' } });
-    const { result } = renderHook(() => useDepartmentsQuery(), { wrapper: makeWrapper(makeClient()) });
-    await waitFor(() => expect(result.current.isError).toBe(true));
   });
 });
 

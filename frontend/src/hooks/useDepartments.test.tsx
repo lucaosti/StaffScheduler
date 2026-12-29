@@ -17,8 +17,8 @@ const makeWrapper = () => {
 beforeEach(() => jest.clearAllMocks());
 
 describe('useDepartmentsQuery', () => {
-  it('returns the department list, defaulting to empty', async () => {
-    (getDepartments as jest.Mock).mockResolvedValue({ data: undefined });
+  it('defaults to an empty list when a successful response omits data', async () => {
+    (getDepartments as jest.Mock).mockResolvedValue({ success: true, data: undefined });
     const { result } = renderHook(() => useDepartmentsQuery(), { wrapper: makeWrapper() });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual([]);
@@ -29,10 +29,18 @@ describe('useDepartmentsQuery', () => {
     expect(getDepartments).not.toHaveBeenCalled();
   });
 
-  it('fetches by default (enabled=true)', async () => {
-    (getDepartments as jest.Mock).mockResolvedValue({ data: [{ id: 1 }] });
+  it('returns the department list by default', async () => {
+    (getDepartments as jest.Mock).mockResolvedValue({ success: true, data: [{ id: 1 }] });
     const { result } = renderHook(() => useDepartmentsQuery(), { wrapper: makeWrapper() });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(getDepartments).toHaveBeenCalled();
+    expect(result.current.data).toEqual([{ id: 1 }]);
+  });
+
+  it('reports an unsuccessful response instead of caching it as an empty list', async () => {
+    (getDepartments as jest.Mock).mockResolvedValue({ success: false, error: { message: 'no access' } });
+    const { result } = renderHook(() => useDepartmentsQuery(), { wrapper: makeWrapper() });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error?.message).toBe('no access');
+    expect(result.current.data).toBeUndefined();
   });
 });

@@ -35,12 +35,8 @@ import EmployeeModal from './EmployeeModal';
 import EmployeeSkillsModal from './EmployeeSkillsModal';
 import ImportEmployeesModal from './ImportEmployeesModal';
 import EmployeeLimitsModal from './EmployeeLimitsModal';
-import {
-  useEmployeesPage,
-  useDepartmentsQuery,
-  useDeleteEmployee,
-  useSaveEmployee,
-} from '../../hooks/useEmployees';
+import { useDepartmentsQuery } from '../../hooks/useDepartments';
+import { useEmployeesPage, useDeleteEmployee, useSaveEmployee } from '../../hooks/useEmployees';
 
 const PAGE_SIZE = 50;
 
@@ -49,9 +45,8 @@ const PAGE_SIZE = 50;
  *
  * Server state (the employee list, the department dropdown, and the
  * create/update/delete mutations) is owned by TanStack Query hooks
- * (`useEmployees`), so this component no longer hand-manages loading flags,
- * a debounce timer, or manual list reloads — a mutation invalidates the
- * employees cache and the list refreshes itself. Only genuinely local UI state
+ * (`useEmployees` and `useDepartments`). A mutation invalidates the employees
+ * cache and the list refreshes itself. Only genuinely local UI state
  * (search text, open modals, the delete-confirm dialog, one-off action errors)
  * lives here.
  *
